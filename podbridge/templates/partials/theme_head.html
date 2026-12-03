@@ -1,5 +1,5 @@
 {#- Sets data-theme (and a collapsed sidebar, spec 6.1) before first paint, so there's no flash. Pref is "light", "dark" or "system" (server-side setting,
-    or localStorage "theme" for apps without logins). "system" follows the OS and reloads when it flips, so charts redraw. -#}
+    or localStorage "theme" for apps without logins). "system" follows the OS and reloads when it flips, so charts redraw (not for the flip a print preview makes). -#}
 <meta name="theme-color" content="#090b11">
 <script>
 (function () {
@@ -9,7 +9,12 @@
   try { if (localStorage.getItem("sidebar") === "collapsed") root.dataset.sidebar = "collapsed"; } catch (e) {}   /* spec 6.1 */
   var mq = window.matchMedia("(prefers-color-scheme: light)");
   root.dataset.theme = pref === "system" ? (mq.matches ? "light" : "dark") : pref;
-  if (pref === "system") mq.addEventListener("change", function () { location.reload(); });
+  if (pref === "system") mq.addEventListener("change", function () {
+    /* Chrome previews prints in the light scheme, so the flip comes while printing; a reload then shuts the print
+       dialog. Only reload for a real flip away from the scheme this page was drawn in. */
+    if (window.matchMedia("print").matches || (mq.matches ? "light" : "dark") === root.dataset.theme) return;
+    location.reload();
+  });
   document.querySelector('meta[name="theme-color"]').content = root.dataset.theme === "light" ? "#f5f6fa" : "#090b11";
 })();
 </script>
