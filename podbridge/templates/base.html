@@ -31,7 +31,7 @@
   <script src="{{ url_for('static', filename='design/sidebar.js') }}" defer></script>
   <script src="{{ url_for('static', filename='design/scroll-fade.js') }}" defer></script>
 </head>
-<body class="{{ 'signed-in' if session.auth else 'signed-out' }}">
+<body class="{{ 'signed-in' if is_signed_in() else 'signed-out' }}">
 {% macro problem_banners() %}
   {% for p in problems or [] %}
   <div class="banner banner-danger problem" role="alert">{{ icon('alert', 'icon') }}
@@ -49,7 +49,7 @@
     {% endif %}
   {% endfor %}
 {% endmacro %}
-{% if session.auth %}
+{% if is_signed_in() %}
 <div class="shell">
   <aside class="sidebar">
     <a href="{{ url_for('main.dashboard') }}" class="brand"><img src="{{ url_for('static', filename='img/icon.svg') }}" alt=""><span>Pod<span class="brand-gradient">Bridge</span></span></a>

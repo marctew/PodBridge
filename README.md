@@ -67,7 +67,7 @@ In `/etc/podbridge.env`, set:
 
 | Setting | What it is |
 |---|---|
-| `APP_PASSWORD` | The password for the web interface. |
+| `APP_PASSWORD` | The web interface's first password, used once: the first start stores a hash of it in the database, and after that this line is ignored (change the password in Settings) and can be deleted. Or leave it out and run `sudo -u podbridge /opt/podbridge/.venv/bin/python -m podbridge set-password`. |
 | `SECRET_KEY` | Random, 32+ characters. Generate with `python3 -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `ENCRYPTION_KEY` | Encrypts your stored logins. Generate with `python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`. **Keep a copy somewhere safe**; see [Backups](#backups). |
 | `TZ` | Your time zone, for example `Europe/London`. |
@@ -79,7 +79,7 @@ The service runs as the `podbridge` user, with its data in `/var/lib/podbridge`.
 
 ## First-time setup
 
-1. **Log in** with `APP_PASSWORD`.
+1. **Log in** with `APP_PASSWORD`, then change it under **Settings → Password** and delete the `APP_PASSWORD=` line.
 2. **Settings:** enter your Patreon cookie and Pocket Casts login, then press **Save & test** for each. The YouTube cookies are only needed for YouTube sources. See [Getting your logins](#getting-your-logins).
 3. **Sources:**
    - The Button Boys Patreon is set up as an example. Use **Widen to all posts** to cover the whole campaign, or add your own source.

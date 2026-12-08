@@ -18,6 +18,7 @@ from .resume import parse_time
 
 from .alerts import current_problems
 
+from . import auth
 from .auth import safe_next
 from .crypto import SecretError
 from .db import get_db, utcnow
@@ -144,7 +145,7 @@ def youtube_failure(store: SettingsStore, exc: Exception) -> str:
 @bp.app_context_processor
 def inject_problems():
     """Banner problems for every signed-in page."""
-    if not session.get("auth"):
+    if not auth.signed_in():
         return {}
     try:
         found = current_problems(get_db(), get_store())
@@ -684,6 +685,7 @@ def settings_page_context() -> dict:
         timestamp_param=store.get("patreon_timestamp_param"),
         min_interval=MIN_INTERVAL_MINUTES,
         max_interval=MAX_INTERVAL_MINUTES,
+        min_password_length=auth.MIN_LENGTH,
     )
 
 

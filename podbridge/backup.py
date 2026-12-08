@@ -77,14 +77,21 @@ def inspect(path: Path, box: SecretBox) -> BackupInfo:
 
 def restore(live: sqlite3.Connection, path: Path, box: SecretBox, drop_secrets: bool = False) -> BackupInfo:
     """Replace the live database's contents with the backup's (brought up to the current schema).
-    Refuses if the backup's credentials can't be decrypted, unless drop_secrets."""
+    Refuses if the backup's credentials can't be decrypted, unless drop_secrets. The login (the `auth`
+    row: password hash, generation, Pocket ID links) is the live one's, not the backup's: restoring data
+    never changes the password or signs anyone out."""
     info = inspect(path, box)
     if info.has_secrets and not info.secrets_readable and not drop_secrets:
         raise BackupError("This backup's credentials were encrypted with a different ENCRYPTION_KEY. "
                           "Restore without credentials and re-enter them, or use the original key.")
+    live_auth = live.execute("SELECT id, password_hash, gen, sso_subs, changed_at FROM auth").fetchall()
     src = connect(path)
     try:
         migrate(src)
+        with src:
+            src.execute("DELETE FROM auth")
+            src.executemany("INSERT INTO auth (id, password_hash, gen, sso_subs, changed_at) VALUES (?, ?, ?, ?, ?)",
+                            [tuple(row) for row in live_auth])
         if drop_secrets:
             with src:
                 src.execute("DELETE FROM settings WHERE is_secret = 1")

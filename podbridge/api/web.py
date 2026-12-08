@@ -15,7 +15,7 @@ from flask import (
     url_for,
 )
 
-from .. import __version__, du_api, library
+from .. import __version__, auth, du_api, library
 from ..db import connect, get_db
 from ..du_api import display, standard
 from . import actions, events, feeds, tokens, webhooks
@@ -319,7 +319,7 @@ def install(app: Flask) -> None:
         app, name="podbridge", title="PodBridge", version=__version__, sha=lambda: sha,
         accent="violet", icon=ICON, time_zone=lambda: app.config["PODBRIDGE"].tz,
         check_token=lambda t: tokens.check(get_db(), t),
-        is_admin_session=lambda: bool(session.get("auth")),
+        is_admin_session=lambda: auth.signed_in(),
         csrf_ok=csrf_ok,
     )
     core.unmetered_endpoints.update({"api.image", "api.events_stream"})

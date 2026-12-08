@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Set a password{% endblock %}
+{% block content %}
+<section class="card narrow">
+  <h1>PodBridge</h1>
+  <p>PodBridge has no password yet, so it won't open. On the server, in <code>/opt/podbridge</code>, run:</p>
+  <p class="mono setup-command"><code>{{ command }}</code></p>
+  <p class="muted">Then reload this page and sign in. (Or put <code>APP_PASSWORD=</code> in <code>/etc/podbridge.env</code>
+    and restart: it's used once, for the first password.)</p>
+</section>
+{% endblock %}

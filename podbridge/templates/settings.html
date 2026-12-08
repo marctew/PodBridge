@@ -113,6 +113,29 @@
   </form>
 </section>
 
+<section class="card" id="password">
+  <h2>Password</h2>
+  <p class="muted">The password for PodBridge's pages. Changing it signs out every other device.</p>
+  <form method="post" action="{{ url_for('auth.change_password') }}" class="stack">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="text" name="username" value="PodBridge" autocomplete="username" hidden>
+    <div class="field">
+      <label for="pw-current">Current password</label>
+      <input id="pw-current" name="current" type="password" autocomplete="current-password" required>
+    </div>
+    <div class="field">
+      <label for="pw-new">New password</label>
+      <input id="pw-new" name="new" type="password" autocomplete="new-password" minlength="{{ min_password_length }}" required>
+      <div class="field-meta"><span class="muted">At least {{ min_password_length }} characters.</span></div>
+    </div>
+    <div class="field">
+      <label for="pw-confirm">New password again</label>
+      <input id="pw-confirm" name="confirm" type="password" autocomplete="new-password" minlength="{{ min_password_length }}" required>
+    </div>
+    <p><button type="submit" class="secondary">Change password</button></p>
+  </form>
+</section>
+
 {% if api_urls is defined %}
 <div class="design-settings">{% include "partials/api_tokens_card.html" %}</div>
 <div class="design-settings">{% include "partials/webhooks_card.html" %}</div>

@@ -21,10 +21,10 @@ class ConfigError(RuntimeError):
 
 @dataclass(frozen=True)
 class Config:
-    app_password: str
     secret_key: str
     encryption_key: str
     database_path: Path
+    app_password: str = ""  # only seeds the stored hash on the first start (auth.bootstrap)
     tz: str = "Europe/London"
     session_cookie_secure: bool = False
     login_failure_delay: float = 1.0
@@ -32,11 +32,11 @@ class Config:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Config:
-        missing = [k for k in ("APP_PASSWORD", "SECRET_KEY", "ENCRYPTION_KEY") if not env.get(k)]
+        missing = [k for k in ("SECRET_KEY", "ENCRYPTION_KEY") if not env.get(k)]
         if missing:
             raise ConfigError(f"Missing required settings: {', '.join(missing)}. See deploy/podbridge.env.example.")
         config = cls(
-            app_password=env["APP_PASSWORD"],
+            app_password=env.get("APP_PASSWORD", ""),
             secret_key=env["SECRET_KEY"],
             encryption_key=env["ENCRYPTION_KEY"],
             database_path=Path(env.get("DATABASE_PATH", "/data/podbridge.db")),

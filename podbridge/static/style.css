@@ -90,6 +90,7 @@ td a:hover { text-decoration: underline; }
 .num { text-align: right; font-variant-numeric: tabular-nums; }
 .nowrap { white-space: nowrap; }
 .mono { font-family: var(--mono); font-size: .85rem; }
+.setup-command { overflow-wrap: anywhere; }  /* setup.html: the set-password command, on a phone too */
 .badge-progress { color: rgb(var(--warning)); font-variant-numeric: tabular-nums; }
 .kv a { color: rgb(var(--text)); }
 .warn-text, .kv a.warn-text { color: rgb(var(--warning)); }

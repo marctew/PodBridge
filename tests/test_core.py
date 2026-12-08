@@ -16,8 +16,16 @@ from podbridge.settings_store import SettingsStore
 
 
 def test_config_requires_core_values():
-    with pytest.raises(ConfigError, match="APP_PASSWORD"):
-        Config.from_env({"SECRET_KEY": "x" * 40, "ENCRYPTION_KEY": Fernet.generate_key().decode()})
+    with pytest.raises(ConfigError, match="SECRET_KEY"):
+        Config.from_env({"APP_PASSWORD": "p", "ENCRYPTION_KEY": Fernet.generate_key().decode()})
+    with pytest.raises(ConfigError, match="ENCRYPTION_KEY"):
+        Config.from_env({"APP_PASSWORD": "p", "SECRET_KEY": "x" * 40})
+
+
+def test_config_no_longer_needs_app_password():
+    # It only seeds the stored hash on the first start (tests/test_password.py).
+    config = Config.from_env({"SECRET_KEY": "x" * 40, "ENCRYPTION_KEY": Fernet.generate_key().decode()})
+    assert config.app_password == ""
 
 
 def test_config_rejects_bad_fernet_key():
