@@ -187,6 +187,20 @@ def sign_in(person: dict = OWNER) -> None:
 
 # --- lockout ---
 
+def from_tunnel_peer() -> bool:
+    """The TCP peer is cloudflared itself (ProxyFix trusts no X-Forwarded-For, so remote_addr is the real peer)."""
+    return (request.remote_addr or "") == current_app.config["PODBRIDGE"].tunnel_peer
+
+
+def client_addr() -> str:
+    """Whom to count wrong passwords against (APP-STANDARD 9): the tunnel visitor's CF-Connecting-IP when the
+    request came from cloudflared, otherwise the TCP peer. A LAN client sending its own CF-Connecting-IP is still
+    counted by its real address, so changing the header doesn't reset the count."""
+    if from_tunnel_peer():
+        return request.headers.get("CF-Connecting-IP") or request.remote_addr or "unknown"
+    return request.remote_addr or "unknown"
+
+
 def _failures() -> dict[str, deque[float]]:
     return current_app.extensions.setdefault("login_failures", {})
 
@@ -229,7 +243,7 @@ def login():
     if request.method == "GET":
         return render_template("login.html", next=nxt)
 
-    ip = request.headers.get("CF-Connecting-IP") or request.remote_addr or "unknown"  # APP-STANDARD 9: per tunnel visitor
+    ip = client_addr()
     attempts = _recent_failures(ip)
     if len(attempts) >= MAX_FAILURES:
         return render_template("login.html", next=nxt, error="Too many attempts. Try again in 15 minutes."), 429

@@ -29,7 +29,7 @@ OIDC = {"PODBRIDGE_OIDC_ISSUER": ISSUER, "PODBRIDGE_OIDC_CLIENT_ID": "podbridge"
 # LAN http (192.168.4.69:7330), and the tunnel: cloudflared sends HTTPS on, the public host and the phone's address.
 WAYS = {
     "lan": {"base_url": "http://192.168.4.69:7330", "environ_base": {"REMOTE_ADDR": "192.168.4.9"}},
-    "tunnel": {"base_url": "http://127.0.0.1:7330", "environ_base": {"REMOTE_ADDR": "127.0.0.1"},
+    "tunnel": {"base_url": "http://127.0.0.1:7330", "environ_base": {"REMOTE_ADDR": "192.168.4.122"},
                "headers": {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "podbridge.marctew.co.uk",
                            "CF-Connecting-IP": "203.0.113.7"}},
 }

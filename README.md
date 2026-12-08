@@ -72,6 +72,7 @@ In `/etc/podbridge.env`, set:
 | `ENCRYPTION_KEY` | Encrypts your stored logins. Generate with `python3 -c "import base64,os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`. **Keep a copy somewhere safe**; see [Backups](#backups). |
 | `TZ` | Your time zone, for example `Europe/London`. |
 | `SESSION_COOKIE_SECURE` | `true` if you only reach PodBridge over HTTPS. |
+| `PODBRIDGE_TUNNEL_PEER` | Optional. The address cloudflared connects from (default `192.168.4.122`): only its `CF-Connecting-IP` is believed for the login lockout. |
 
 PodBridge listens on port **7330**. Put it behind your reverse proxy, or open `http://<host>:7330`.
 
