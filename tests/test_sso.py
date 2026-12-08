@@ -414,3 +414,37 @@ def test_api_and_display_work_as_before_with_sso_on(sso_app):
     assert raw.get("/api/v1/status").status_code == 401
     assert raw.get(f"/display/continue-watching?token={read}").status_code == 200
     assert raw.get("/healthz").status_code == 200
+
+
+# ---- the app's own safe_next and csrf_ok hold (APP-STANDARD 14, DU v1.31) --------------------------
+
+@pytest.mark.parametrize("target", ["/\t/evil.example", "/\n/x", "//evil", "https://evil", "/\\evil", "evil", ""])
+def test_safe_next_refuses_anything_off_the_site(app, target):
+    with app.test_request_context():
+        assert auth.safe_next(target) == "/"
+
+
+def test_safe_next_keeps_a_path_on_the_site(app):
+    with app.test_request_context():
+        assert auth.safe_next("/library?x=1") == "/library?x=1"
+
+
+@pytest.mark.parametrize("target", ["/\t/evil.example", "/\n/x", "//evil", "https://evil"])
+def test_the_password_login_goes_home_for_a_bad_next(app, target):
+    w = Way(app)
+    r = w.c.post("/login", query_string={"next": target}, data={"password": PASSWORD, "csrf_token": w.token()},
+                 **w.k)
+    assert r.status_code == 302 and r.headers["Location"] == "/"
+
+
+def test_a_non_ascii_csrf_token_is_refused_not_a_500(sso_app):
+    w = Way(sso_app)
+    w.get("/login")
+    r = w.c.post("/login", data={"password": PASSWORD, "csrf_token": "tökén"}, **w.k)
+    assert r.status_code == 400
+    r = w.c.post("/auth/sso", data={"csrf_token": "tökén"}, **w.k)
+    assert r.status_code == 400
+    with sso_app.test_request_context("/", method="POST", data={"csrf_token": "tökén"}):
+        from flask import session
+        session["csrf"] = "abc"
+        assert auth.csrf_ok() is False

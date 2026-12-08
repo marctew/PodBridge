@@ -23,6 +23,7 @@ import secrets
 import sqlite3
 import time
 from collections import deque
+from urllib.parse import urlsplit
 
 from flask import (
     Blueprint, Flask, abort, current_app, flash, redirect, render_template, request, session, url_for,
@@ -140,9 +141,7 @@ def csrf_token() -> str:
 
 def _check_csrf() -> None:
     # Forms send it as a field; JSON calls (the Design system card) as the X-CSRF-Token header.
-    sent = request.form.get("csrf_token", "") or request.headers.get("X-CSRF-Token", "")
-    expected = session.get("csrf", "")
-    if not expected or not hmac.compare_digest(sent, expected):
+    if not csrf_ok():
         abort(400, "Invalid or missing CSRF token. Reload the page and try again.")
 
 
@@ -150,13 +149,24 @@ def csrf_ok() -> bool:
     """_check_csrf's verdict without aborting, for du_auth."""
     sent = request.form.get("csrf_token", "") or request.headers.get("X-CSRF-Token", "")
     expected = session.get("csrf", "")
-    return bool(expected) and hmac.compare_digest(sent.encode(), expected.encode())
+    # Bytes, not str: compare_digest raises TypeError on a non-ASCII str, which was a 500 (DU v1.31).
+    return bool(expected) and hmac.compare_digest(str(sent).encode(), str(expected).encode())
 
 
 def safe_next(target: str | None) -> str:
-    if target and target.startswith("/") and not target.startswith("//") and not target.startswith("/\\"):
-        return target
-    return url_for("main.dashboard")
+    """A path on this site, else the dashboard (APP-STANDARD 14, DU v1.31). Browsers and Werkzeug strip tabs
+    and newlines, so "/<tab>/evil" would become "//evil": any control character or backslash is refused
+    outright, and so is anything with a scheme or a host."""
+    home = url_for("main.dashboard")
+    if not target or any(ord(c) < 32 or ord(c) == 127 or c == "\\" for c in target):
+        return home
+    try:
+        parts = urlsplit(target)
+    except ValueError:
+        return home
+    if parts.scheme or parts.netloc or not target.startswith("/") or target.startswith("//"):
+        return home
+    return target
 
 
 # --- the session ---
