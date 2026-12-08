@@ -1,0 +1,50 @@
+{#- Design Uniformity: Settings → Pocket ID, for the signed-in person only (APP-STANDARD.md 14). Carried into
+    apps by the design updater: don't edit it in an app. Goes under the password card. Shows nothing while
+    SSO is off. Needs tools/du_auth.py's init_sso().
+
+    {% include "partials/sso_card.html" %} with these set:
+      sso_linked        True if the signed-in person has a Pocket ID subject
+      sso_password_off  True/False for the "Only sign in with Pocket ID" switch, or None if the app has no
+                        such switch (a single-password app keeps its password)
+      sso_urls          {"unlink": URL, "password_off": URL}: POST forms the app handles. password_off gets
+                        `on` = "1" or "0". Leave password_off out if sso_password_off is None.
+      sso_next          optional: where to come back to after linking (default: this page)
+    Unlink asks first with js/confirm.js (spec 7.10) if the page loads it. -#}
+{%- from "macros/icons.html" import icon -%}
+{%- if sso_enabled is defined and sso_enabled() -%}
+{%- set msg = sso_message() -%}
+<section id="sso" class="card card-pad stack" data-sso-card>
+  <h2 class="h2">Pocket ID</h2>
+  {%- if msg %}
+  <div class="banner banner-{{ msg.tone }}" role="{{ 'alert' if msg.tone == 'danger' else 'status' }}">{{ icon('alert' if msg.tone == 'danger' else 'check-circle', 'icon') }}<div>{{ msg.text }}</div></div>
+  {%- endif %}
+  {% if not sso_linked %}
+  <p class="small muted">Sign in with your Pocket ID passkey instead of a password. Your password keeps working too.</p>
+  <form method="post" action="{{ url_for('du_auth.link') }}">
+    {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+    <input type="hidden" name="next" value="{{ sso_next if sso_next is defined and sso_next else request.path }}">
+    <button class="btn btn-primary">{{ icon('lock', 'icon') }}Link Pocket ID</button>
+  </form>
+  {% else %}
+  <div class="row-between">
+    <span class="row">{{ icon('check-circle', 'icon') }}Linked to Pocket ID.</span>
+    <form method="post" action="{{ sso_urls.unlink }}" data-confirm="Unlink Pocket ID? You'll sign in with your password." data-confirm-yes="Unlink">
+      {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+      <button class="btn btn-ghost">Unlink</button>
+    </form>
+  </div>
+  {% if sso_password_off is defined and sso_password_off is not none %}
+  <form method="post" action="{{ sso_urls.password_off }}" class="stack">
+    {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+    <input type="hidden" name="on" value="{{ '0' if sso_password_off else '1' }}">
+    <div class="row-between">
+      <span><strong>Only sign in with Pocket ID</strong><br>
+        <span class="small muted">{% if sso_password_off %}Your password doesn't work here now.{% else %}Turn your password off here, so only your passkey signs you in.{% endif %}</span></span>
+      <button class="btn btn-ghost">{{ 'Turn the password back on' if sso_password_off else 'Turn the password off' }}</button>
+    </div>
+    {% if not sso_password_off and not sso_via() %}<p class="small muted">Sign in with Pocket ID first: it can only be turned on from a Pocket ID sign-in.</p>{% endif %}
+  </form>
+  {% endif %}
+  {% endif %}
+</section>
+{%- endif -%}

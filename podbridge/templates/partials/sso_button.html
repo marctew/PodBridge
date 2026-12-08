@@ -1,0 +1,21 @@
+{#- Design Uniformity: "Sign in with Pocket ID" for the login page (APP-STANDARD.md 14). Carried into apps by
+    the design updater: don't edit it in an app. Needs tools/du_auth.py's init_sso(); shows nothing while
+    SSO is off, so the login page is as it was.
+
+    Put it inside the login card, after the heading and before the username field:
+      {% include "partials/sso_button.html" %}
+    It reads `next` if the page has it, and csrf_token() if the app has one. It's its own form, so it
+    sits outside the password form: close that form before it, or include it above the form. -#}
+{%- from "macros/icons.html" import icon -%}
+{%- if sso_enabled is defined and sso_enabled() -%}
+{%- set msg = sso_message() -%}
+{%- if msg %}
+<div class="banner banner-{{ msg.tone }}" role="{{ 'alert' if msg.tone == 'danger' else 'status' }}">{{ icon('alert' if msg.tone == 'danger' else 'check-circle', 'icon') }}<div>{{ msg.text }}</div></div>
+{%- endif %}
+<form method="post" action="{{ url_for('du_auth.start') }}" class="stack" data-sso>
+  {% if csrf_token is defined %}<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{% endif %}
+  {% if next is defined and next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+  <button class="btn btn-primary bare-submit">{{ icon('lock', 'icon') }}Sign in with Pocket ID</button>
+</form>
+<div class="row small muted" style="justify-content:center">or with your password</div>
+{%- endif -%}

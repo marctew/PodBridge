@@ -8,6 +8,11 @@ APP_PASSWORD, PodBridge never opens: every page says how to set a password.
 
 Every endpoint requires login except those in PUBLIC_ENDPOINTS. Every POST requires a valid CSRF token,
 including the login form.
+
+Sign in with Pocket ID (Design Uniformity APP-STANDARD 14, du_auth.py), when PODBRIDGE_OIDC_* are in
+/etc/podbridge.env. PodBridge is a single-password app, so there are no users: the linked Pocket ID subjects
+are a list (`sso_subs`, in the auth row), anyone listed signs in as PodBridge's one owner, and the password
+always stays. Pocket ID never signs anyone in before a password is set.
 """
 
 from __future__ import annotations
@@ -24,11 +29,16 @@ from flask import (
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
+from . import du_auth
 from .db import connect, get_db, utcnow
 
 bp = Blueprint("auth", __name__)
 
-PUBLIC_ENDPOINTS = frozenset({"auth.login", "auth.setup_needed", "main.healthz", "static", "main.old_icon"})
+# du_auth's start checks its own CSRF token (it gets through _check_csrf too: the button sends the token)
+# and its callback checks its own state.
+PUBLIC_ENDPOINTS = frozenset({"auth.login", "auth.setup_needed", "main.healthz", "static", "main.old_icon"}) \
+    | du_auth.OPEN_ENDPOINTS
+OWNER = {"id": "owner", "name": "PodBridge"}   # the one person a single-password app has (APP-STANDARD 14)
 MAX_FAILURES = 10
 FAILURE_WINDOW_SECS = 15 * 60
 MIN_LENGTH = 12
@@ -106,6 +116,19 @@ def sso_subs(conn: sqlite3.Connection | None = None) -> list[str]:
     return [s for s in subs if isinstance(s, str)] if isinstance(subs, list) else []
 
 
+def add_sso_sub(conn: sqlite3.Connection, sub: str) -> None:
+    subs = sso_subs(conn)
+    if sub not in subs:
+        with conn:
+            conn.execute("UPDATE auth SET sso_subs = ? WHERE id = 1", (json.dumps(subs + [sub]),))
+
+
+def clear_sso_subs(conn: sqlite3.Connection) -> None:
+    """Unlink every Pocket ID account: how access through Pocket ID is taken away."""
+    with conn:
+        conn.execute("UPDATE auth SET sso_subs = '[]' WHERE id = 1")
+
+
 # --- CSRF ---
 
 def csrf_token() -> str:
@@ -123,6 +146,13 @@ def _check_csrf() -> None:
         abort(400, "Invalid or missing CSRF token. Reload the page and try again.")
 
 
+def csrf_ok() -> bool:
+    """_check_csrf's verdict without aborting, for du_auth."""
+    sent = request.form.get("csrf_token", "") or request.headers.get("X-CSRF-Token", "")
+    expected = session.get("csrf", "")
+    return bool(expected) and hmac.compare_digest(sent.encode(), expected.encode())
+
+
 def safe_next(target: str | None) -> str:
     if target and target.startswith("/") and not target.startswith("//") and not target.startswith("/\\"):
         return target
@@ -136,8 +166,8 @@ def signed_in() -> bool:
     return bool(session.get("auth")) and session.get("gen") == current_gen()
 
 
-def sign_in() -> None:
-    """What a right password does: a new session, signed in at the current generation, with a new CSRF token."""
+def sign_in(person: dict = OWNER) -> None:
+    """What a right password does, and a linked Pocket ID account: a new session, signed in at the current generation, with a new CSRF token."""
     session.clear()
     session.permanent = True
     session["auth"] = True
@@ -185,22 +215,23 @@ def login():
         return redirect(url_for("auth.setup_needed"))
     if signed_in():
         return redirect(url_for("main.dashboard"))
+    nxt = request.args.get("next")
     if request.method == "GET":
-        return render_template("login.html")
+        return render_template("login.html", next=nxt)
 
     ip = request.headers.get("CF-Connecting-IP") or request.remote_addr or "unknown"  # APP-STANDARD 9: per tunnel visitor
     attempts = _recent_failures(ip)
     if len(attempts) >= MAX_FAILURES:
-        return render_template("login.html", error="Too many attempts. Try again in 15 minutes."), 429
+        return render_template("login.html", next=nxt, error="Too many attempts. Try again in 15 minutes."), 429
 
     if check_password(request.form.get("password", "")):
         _failures().pop(ip, None)
         sign_in()
-        return redirect(safe_next(request.args.get("next")))
+        return redirect(safe_next(nxt))
 
     attempts.append(time.monotonic())
     time.sleep(current_app.config["PODBRIDGE"].login_failure_delay)
-    return render_template("login.html", error="Wrong password."), 401
+    return render_template("login.html", next=nxt, error="Wrong password."), 401
 
 
 @bp.get("/setup")
@@ -212,8 +243,10 @@ def setup_needed():
 
 @bp.post("/logout")
 def logout():
+    # After a Pocket ID sign-in, end Pocket ID's session in this browser too, so the next sign-in asks for a passkey.
+    onward = du_auth.end_session_url(url_for("auth.login", _external=True))
     session.clear()
-    return redirect(url_for("auth.login"))
+    return redirect(onward or url_for("auth.login"))
 
 
 @bp.post("/settings/password")
@@ -238,6 +271,38 @@ def change_password():
     return redirect(back)
 
 
+@bp.post("/settings/sso/unlink")
+def sso_unlink():
+    # Signed in and CSRF-checked by _require_login. Unlinks every Pocket ID account: PodBridge has one owner.
+    clear_sso_subs(get_db())
+    current_app.logger.info("Pocket ID unlinked")
+    flash("Pocket ID unlinked.", "ok")
+    return redirect(url_for("main.settings", _anchor="sso"))
+
+
+# --- Pocket ID (du_auth) ---
+
+def current() -> dict | None:
+    return OWNER if signed_in() else None
+
+
+def find(sub: str) -> dict | None:
+    """PodBridge's owner if `sub` is linked, but only once a password is set: Pocket ID never opens a
+    PodBridge that's waiting for setup."""
+    return OWNER if password_set() and sub in sso_subs() else None
+
+
+def link(person: dict, sub: str) -> None:
+    add_sso_sub(get_db(), sub)
+    return None
+
+
+def sso_context() -> dict:
+    """What Settings' Pocket ID card needs (partials/sso_card.html)."""
+    return {"sso_linked": bool(sso_subs()), "sso_password_off": None,
+            "sso_urls": {"unlink": url_for("auth.sso_unlink")}}
+
+
 def init_app(app: Flask) -> None:
     conn = connect(app.config["PODBRIDGE"].database_path)
     try:
@@ -249,3 +314,6 @@ def init_app(app: Flask) -> None:
     app.jinja_env.globals["csrf_token"] = csrf_token
     app.jinja_env.globals["is_signed_in"] = signed_in
     app.register_blueprint(bp)
+    du_auth.init_sso(app, prefix="PODBRIDGE", app_name="PodBridge", find=find, link=link, sign_in=sign_in,
+                     current=current, csrf_ok=csrf_ok, login_endpoint="auth.login",
+                     settings_endpoint="main.settings", safe_next=safe_next)

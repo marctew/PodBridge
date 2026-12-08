@@ -686,6 +686,7 @@ def settings_page_context() -> dict:
         min_interval=MIN_INTERVAL_MINUTES,
         max_interval=MAX_INTERVAL_MINUTES,
         min_password_length=auth.MIN_LENGTH,
+        **auth.sso_context(),
     )
 
 

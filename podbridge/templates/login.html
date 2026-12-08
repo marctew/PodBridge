@@ -4,11 +4,12 @@
 <section class="card narrow">
   <h1>PodBridge</h1>
   {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
-  <form method="post">
+  {% if sso_enabled is defined and sso_enabled() %}<div class="stack">{% include "partials/sso_button.html" %}</div>{% endif %}
+  <form method="post"{% if sso_enabled is defined and sso_enabled() %} class="stack"{% endif %}>
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <label for="password">Password</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
-    <button type="submit">Log in</button>
+    <button type="submit"{% if sso_enabled is defined and sso_enabled() %} class="btn btn-ghost"{% endif %}>Log in</button>
   </form>
 </section>
 {% endblock %}
