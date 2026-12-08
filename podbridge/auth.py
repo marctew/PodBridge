@@ -75,7 +75,7 @@ def login():
     if request.method == "GET":
         return render_template("login.html")
 
-    ip = request.remote_addr or "unknown"
+    ip = request.headers.get("CF-Connecting-IP") or request.remote_addr or "unknown"  # APP-STANDARD 9: per tunnel visitor
     attempts = _recent_failures(ip)
     if len(attempts) >= MAX_FAILURES:
         return render_template("login.html", error="Too many attempts. Try again in 15 minutes."), 429

@@ -31,7 +31,7 @@ def create_app(config: Config | None = None) -> Flask:
         MAX_CONTENT_LENGTH=200 * 1024 * 1024,  # backup restores
     )
     # Behind a single reverse proxy.
-    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=0, x_proto=1, x_host=1)
     app.extensions["secret_box"] = SecretBox(config.encryption_key)
 
     # Caching (APP-STANDARD 12): pages are no-store, static files no-cache (the browser keeps them and
