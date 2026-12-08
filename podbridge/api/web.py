@@ -311,8 +311,10 @@ def prune_images(app: Flask) -> None:
 
 def install(app: Flask) -> None:
     def csrf_ok() -> bool:
+        # Header only (a session's API writes, not the form field). Bytes, as auth.csrf_ok: compare_digest
+        # raises TypeError on a non-ASCII str, which was a 500 (DU v1.31).
         sent = request.headers.get("X-CSRF-Token", "")
-        return bool(sent) and hmac.compare_digest(sent, session.get("csrf", ""))
+        return bool(sent) and hmac.compare_digest(str(sent).encode(), str(session.get("csrf", "")).encode())
 
     sha = _git_sha()
     core = du_api.init_api(

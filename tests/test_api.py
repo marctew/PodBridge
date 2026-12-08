@@ -164,6 +164,16 @@ def test_session_action_with_csrf_header(lib):
     assert get_db_rows(lib.application, "SELECT token_name FROM api_audit") == [("Admin session",)]
 
 
+@pytest.mark.parametrize("sent", ["\u00e9", "not-the-token"])
+def test_session_write_with_bad_csrf_header_is_refused(lib, sent):
+    # A non-ASCII X-CSRF-Token made compare_digest raise TypeError: a 500 anyone could reach (DU v1.31).
+    episode_id = lib.get("/api/v1/feeds/continue").get_json()["items"][0]["meta"]["episode_id"]
+    csrf_from(lib.get("/settings"))
+    r = lib.post("/api/v1/actions/list_add", json={"episode_id": episode_id}, headers={"X-CSRF-Token": sent})
+    assert r.status_code == 400 and r.get_json()["code"] == "bad_request"
+    assert get_db_rows(lib.application, "SELECT token_name FROM api_audit") == []
+
+
 def test_mark_played_writes_to_pocket_casts(app, lib, anon):
     write = make_token(lib, "HA", "write")
     episode_id = lib.get("/api/v1/feeds/continue").get_json()["items"][0]["meta"]["episode_id"]
