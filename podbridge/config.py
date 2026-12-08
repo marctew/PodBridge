@@ -29,6 +29,7 @@ class Config:
     session_cookie_secure: bool = False
     login_failure_delay: float = 1.0
     scheduler_enabled: bool = False
+    tunnel_peer: str = "192.168.4.122"  # cloudflared (LXC 702): only its CF-Connecting-IP is believed
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Config:
@@ -43,6 +44,7 @@ class Config:
             tz=env.get("TZ", "Europe/London"),
             session_cookie_secure=env.get("SESSION_COOKIE_SECURE", "").lower() in ("1", "true", "yes"),
             scheduler_enabled=env.get("SCHEDULER_ENABLED", "true").lower() not in ("0", "false", "no"),
+            tunnel_peer=(env.get("PODBRIDGE_TUNNEL_PEER") or "192.168.4.122").strip(),
         )
         config.validate()
         return config
