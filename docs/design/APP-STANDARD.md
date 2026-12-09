@@ -101,13 +101,14 @@ New apps use one name for the folder, service and env file. Older apps keep the 
 
 ## 4. What every app has
 
-- **Login:** a session cookie named after the app, `SameSite=Lax` and 90 days long, signed with a key kept in `/var/lib/<app>/`. The password is stored only as a hash and changed in Settings. Changing it logs out every other session. Every request is checked in one `before_request`, which lets through only `login`, `static` and `healthz`. Pages redirect to `/login?next=…`; `/api/*` answers `401 {"error": "Log in again."}`. An app where each person signs in as themselves follows section 9; endpoints that devices post to follow section 10.
+- **Login:** a session cookie named after the app, `SameSite=Lax` and 90 days long, signed with a key kept in `/var/lib/<app>/`. The password is stored only as a hash and changed in Settings. Changing it logs out every other session. Every request is checked in one `before_request`, which lets through only `login`, `static` and `healthz`. Pages redirect to `/login?next=…`; `/api/*` answers `401 {"error": "Log in again."}`. An app where each person signs in as themselves follows section 9; endpoints that devices post to follow section 10; signing in with Pocket ID follows section 14.
 - **`/healthz`:** no login, and it says nothing about the app's contents: `{"ok": true, "busy": ["import"]}`. `busy` names any job a restart now would cut short.
 - **Settings page:** the app's own settings, then the password, then the **Design system** card (`DESIGN-SPEC.md` 7.14) last.
 - **A version and an About page** (`DESIGN-SPEC.md` 7.15): `__version__` in the package, passed to `init_design(..., version=__version__)`, the shared sidebar footer (Sign out, theme switch, `v1.0.0 · sha · About`) and `/about`.
 - **JSON APIs:** actions are `POST` with a JSON body, answering JSON. Errors are `{"error": "…"}` with a 4xx status, written for a person to read. These are the app's own page APIs. What other things read (displays, Docket, Home Assistant) is the public `/api/v1/` in **`API-STANDARD.md`**.
 - **Feedback:** toasts (`toast.js`) for results, inline confirm popovers (`DESIGN-SPEC.md` 7.10) for anything destructive. Never `alert()` or `window.confirm()`.
 - **Behind a proxy:** `ProxyFix(app.wsgi_app, x_for=0, x_proto=1, x_host=1)`, so links are right through h2s or Tailscale. Always write `x_for=0`: ProxyFix defaults to `x_for=1`, which makes `request.remote_addr` whatever `X-Forwarded-For` the client sends, so anyone could dodge the login lockout or pass the home-network check on `/setup` (section 9); nothing in front of our apps sets that header reliably.
+- **The client's address, for every lockout** (the login lockout here and in section 9, ingest tokens in section 10, `du_api`'s bad-token lockout): behind the tunnel, trust `CF-Connecting-IP` only when `remote_addr` is the connector (`<APP>_TUNNEL_PEER`, default 192.168.4.122); otherwise use `remote_addr`. Every tunnel request comes from cloudflared, so keyed on `remote_addr` alone one stranger would lock out every tunnel visitor; but trusted from anywhere, a LAN client sends a new made-up header with each try and gets a fresh counter every time. Cloudflare overwrites the header, so from the connector it can't be faked. A test sends a different `CF-Connecting-IP` with each bad try from a LAN address and is still locked out, and one from the connector is keyed on the header. `du_api` reads `DU_TUNNEL_PEER` (or `init_api(..., tunnel_peer=)`).
 - **Caching:** pages are `no-store`, static files `no-cache`, and every static link carries `?v=` (section 12). On the Cloudflare tunnel, the app's hostname also needs the zone rules in section 13.
 
 ## 5. Git
@@ -178,6 +179,7 @@ One app at a time, each in its own commit:
 | Muddy Paws | Built to the standard 2026-11-05 (v1.0.0), with the extensions in sections 9–11: a login per person, phone ingest with device tokens, and secrets entered in Settings. Uses a venv (section 1) for `aiotractive` and `cryptography` |
 | SafeHarbour | Done 2026-12-02 (v1.0.0): Docker to systemd on LXC 464, restructured into the section 2 layout, restyled in graphite, `/api/v1` on `du_api.py`. Uses a venv (section 1) and pinned restic and rclone binaries; the unit's `ProtectSystem=strict` lets it write only its data folder and the restore share |
 | DoorMan | Built to the standard 2026-12-07 (v1.0.0) on LXC 706: port forwarding with nftables as the Orbi's DMZ host, graphite, `/api/v1` on `du_api.py` with `dm_` tokens and webhooks. No venv: everything is from apt. Runs as its own user with only `CAP_NET_ADMIN`; a static nftables guard keeps everything but the LAN off the box |
+| Junk Drawer | Built to the standard 2026-12-08 (v1.0.0) on LXC 465: a shared clipboard between the iPhone and Windows, Files and tools fuchsia. Single password with Pocket ID (section 14), device tokens (section 10) for the iOS Shortcut and the Windows agent, live updates by SSE. No venv: everything is from apt (Ubuntu 24.04 for `python3-authlib` 1.3). |
 
 Every app above except claude-ops is on the design updater (DoorMan's is installed; its first run waits on a deploy key that can push).
 
@@ -190,7 +192,7 @@ Section 4 assumes one password for the app. When each person needs their own log
 - **The session holds `uid` and `gen`.** `current_user()` loads the row once per request and only accepts it while `gen` matches. A password change, a reset by an admin or a removal does `gen = gen + 1`, which signs that person out everywhere; the person changing their own password is signed straight back in, so only their other sessions go. Everyone else stays signed in.
 - **First run:** until the first admin exists, every page goes to `/setup`, and `/api/*` answers `503` saying so. `/setup` makes the first admin, and only works from the home network: a request carrying `CF-Connecting-IP` (or `CF-Ray`) came through the tunnel and gets `403`, as does any address that isn't private. Once anyone exists, `/setup` redirects to the login. Check again inside the insert's transaction, so two people can't both finish setup.
 - **Removing someone** is soft: set `removed_at`, set `pw_hash` to `'!'`, bump `gen`, and rename the username to `<username>#removed-<id>` so it's free for someone new. Their rows elsewhere keep pointing at them, so history still shows their name. Their device tokens (section 10) stop working in the same transaction. Every query for current people says `removed_at IS NULL`.
-- **Lockout, by address and by username:** 5 wrong passwords in 15 minutes from one address, or for one username, locks that key out for 15 minutes, counted in memory (one worker, section 1). A failed login waits a second before answering. The address is `CF-Connecting-IP` when the request came through the tunnel, otherwise the remote address.
+- **Lockout, by address and by username:** 5 wrong passwords in 15 minutes from one address, or for one username, locks that key out for 15 minutes, counted in memory (one worker, section 1). A failed login waits a second before answering. The address is `CF-Connecting-IP` when the request came from the tunnel's connector, otherwise the remote address (section 4).
 - **Passwords:** at least 10 characters when the app can be reached from the internet, with no leading or trailing space. Say why in the error.
 - **CSRF:** every `POST`, `PUT`, `PATCH` and `DELETE` carries the session's token, as a `csrf_token` form field or an `X-CSRF-Token` header, checked in the same `before_request` as the login. An expired form flashes "That form had expired, so nothing was changed. Try again."
 - **Per-person colours:** each person gets a `colour_slot`, the first chart palette slot nobody current has (`DESIGN-SPEC.md` 11), so they're the same colour on every chart and map.
@@ -254,25 +256,27 @@ Two lessons from 9 Nov 2026, both invisible on the LAN because Cloudflare isn't 
 
 ## 13. On the Cloudflare tunnel
 
-When an app's hostname is added to the tunnel (`<app>.marctew.co.uk`), the `marctew.co.uk` zone needs a rule or two for it. These are zone-wide settings that are right for other sites and wrong for ours, so each app's hostname gets its own exception; the zone defaults stay as they are.
+When an app's hostname is added to the tunnel (`<app>.marctew.co.uk`), the `marctew.co.uk` zone needs its rules to cover it. These are zone-wide settings that are right for other sites and wrong for ours, so the apps get exceptions; the zone defaults stay as they are.
 
-- [ ] **A Cache Rule, so browsers keep the app's own `Cache-Control`. Every app on the tunnel.** The zone's Browser Cache TTL is 4 hours (`browser_cache_ttl` = 14400), and Cloudflare replaces a response's `no-cache` with `max-age=14400` on the way out, so phones away from home keep old CSS and JS for up to 4 hours after a deploy (section 12). In the zone, Caching → Cache Rules, or by API in the zone ruleset phase `http_request_cache_settings`:
+**The zone is at its 10 Cache Rules (the plan's limit), so don't add a rule for a new app: add its hostname to the two shared rules below.** Each rule's expression has an `http.host in { ... }` set; put the new hostname in both sets. In the zone, Caching → Cache Rules, or by API in the zone ruleset phase `http_request_cache_settings` (edit the existing rules; don't create new ones). Until 8 Dec 2026 each app had its own browser-cache rule, which is how the zone filled up; the older per-app rules can be folded into the shared one when a slot is needed.
+
+- [ ] **Add the hostname to the shared Cache Rule that lets browsers keep the app's own `Cache-Control`. Every app on the tunnel.** The zone's Browser Cache TTL is 4 hours (`browser_cache_ttl` = 14400), and Cloudflare replaces a response's `no-cache` with `max-age=14400` on the way out, so phones away from home keep old CSS and JS for up to 4 hours after a deploy (section 12). The rule:
 
   ```json
   {
-    "description": "<App>: browsers keep <App>'s own Cache-Control (no-cache on static files, so a deploy shows at once)",
-    "expression": "(http.host eq \"<app>.marctew.co.uk\")",
+    "description": "Apps: browsers keep each app's own Cache-Control (one shared rule; add new apps' hostnames to its set)",
+    "expression": "(http.host in {\"backroom.marctew.co.uk\" \"<app>.marctew.co.uk\" ...})",
     "action": "set_cache_settings",
     "action_parameters": { "browser_ttl": { "mode": "respect_origin" } }
   }
   ```
 
-  HomeForm's is the first. Check from outside with `curl -sI https://<app>.marctew.co.uk/static/<app>.css | grep -i cache-control`: it should say `no-cache`, not `max-age=14400`.
-- [ ] **Add the hostname to the shared Cache Rule that keeps Cloudflare's edge cache off everything but `/static/`. Every app on the tunnel.** A second layer behind section 12's headers, from 9 Nov 2026 (Encore): if an app ever answers without a `Cache-Control` again, Cloudflare still won't keep it. It's one rule for every app, since the zone's plan allows only 10 Cache Rules and each app already has one; add the new hostname to its set:
+  Check from outside with `curl -sI https://<app>.marctew.co.uk/static/<app>.css | grep -i cache-control`: it should say `no-cache`, not `max-age=14400`.
+- [ ] **Add the hostname to the shared Cache Rule that keeps Cloudflare's edge cache off everything but `/static/`. Every app on the tunnel.** A second layer behind section 12's headers, from 9 Nov 2026 (Encore): if an app ever answers without a `Cache-Control` again, Cloudflare still won't keep it. The rule:
 
   ```json
   {
-    "description": "Apps: never keep anything but /static/ in Cloudflare's cache (APP-STANDARD 12, behind the apps' own no-store)",
+    "description": "Apps: never keep anything but /static/ in Cloudflare's cache",
     "expression": "(http.host in {\"encore.marctew.co.uk\" \"<app>.marctew.co.uk\" ...} and not starts_with(http.request.uri.path, \"/static/\"))",
     "action": "set_cache_settings",
     "action_parameters": { "cache": false }
@@ -281,5 +285,113 @@ When an app's hostname is added to the tunnel (`<app>.marctew.co.uk`), the `marc
 
   It only stops Cloudflare storing answers; browsers still follow the app's own `Cache-Control`, through the rule above. Check from outside, with no cookie, that a signed-in path such as `/api/status` answers `cf-cache-status: BYPASS` or `DYNAMIC`, never `HIT`.
 - [ ] **A Configuration Rule turning Browser Integrity Check off for the API. Only if the app has `/api/v1/` or display pages.** Phase `http_config_settings`, `bic: false` for `http.host eq "<app>.marctew.co.uk" and (starts_with(http.request.uri.path, "/api/v1/") or starts_with(http.request.uri.path, "/display/"))`. `API-STANDARD.md` 4 has why.
+- [ ] **The same for device-token routes (section 10). Only if the app has them.** The iOS Shortcut and a desktop agent aren't browsers either, so Browser Integrity Check answers them with error 1010. Junk Drawer's, for example: `bic: false` for `http.host eq "junkdrawer.marctew.co.uk" and starts_with(http.request.uri.path, "/api/device/")`. Check from outside that a POST with a bad token gets the app's own 401 JSON, not Cloudflare's 1010.
 - [ ] **Check it through the tunnel, not just on the LAN.** Cloudflare isn't in the path at home, so neither problem shows there. Load the app on a phone off Wi-Fi after a deploy.
 
+
+## 14. Sign in with Pocket ID
+
+One sign-in for every app, with a passkey, through **Pocket ID** (a self-hosted OpenID Connect provider) at `https://auth.marctew.co.uk`. Built and piloted on HomeForm, 8 Dec 2026. `POCKET-ID-LXC.md` is how Pocket ID itself was built (LXC 707) and how to rebuild it.
+
+- **Pocket ID says who someone is; the app still decides what they can do.** The app keeps its users table (or its one password), roles, `gen`, its 90-day session, CSRF and `admin_required` (sections 4 and 9). Pocket ID only replaces checking a password.
+- **Optional per person.** A person links their account from Settings and then signs in with **Sign in with Pocket ID**. Anyone not linked signs in with their password exactly as before. Nobody has to be in Pocket ID for an app to keep working.
+- **Optional per app.** Without its four settings an app's login page is as it was. Apps take it one at a time (`COMPLIANCE.md`). claude-ops and Control Room never depend on it: they're how the lab is fixed when something's wrong.
+- **Browsers only.** `/api/v1/` tokens (`API-STANDARD.md` 3), device tokens (section 10), `/display/` and `/healthz` don't change.
+- **Not single sign-out.** Each app has its own cookie, and on iOS each home screen app has its own cookie jar, so signing out of one app leaves the others signed in, and a home screen app asks for the passkey once, then its own session covers it.
+- **Decided against:** a cookie shared across `.marctew.co.uk` (doesn't work on LAN addresses, and every app would share one secret); Cloudflare Access as the identity (tunnel only, and nothing works with the internet down); forward-auth behind a reverse proxy (there's no shared proxy, and section 9 apps need a real person, not a header).
+
+### In Pocket ID: one client per app, and a group
+
+- **Groups say who may use which apps.** `household` is for the apps Marc and Sarah both use (HomeForm, Muddy Paws and most apps built here). `homelab` is for admin tools that only Marc reaches (Proxmox, Immich). Decided 8 Dec 2026 instead of a group per app, so that adding Sarah to Pocket ID means one group, and never lets her past Pocket ID for the admin tools.
+- **Ask Marc which group, every time.** When Claude builds an app or adds Pocket ID to one, it asks Marc which group the app gets (most often `household`), before it runs anything. It doesn't assume, even when the answer looks obvious. `pocketid_app.py` won't run without `--group` for the same reason.
+- **Set it up with `tools/pocketid_app.py`**, run on 707 as root (it's at `/usr/local/sbin/pocketid-app` there; `POCKET-ID-LXC.md` 10 has its API key):
+
+  ```
+  pocketid-app app <app> --name "<App>" --group household --public https://<app>.marctew.co.uk \
+      --lan http://<LAN address>:<port> --member marctew --prefix <APP>
+  ```
+
+  It shows what it would do; add `--apply` to do it. It makes the confidential client with the client ID `<app>`, both `/auth/callback` URLs, both `/login` logout URLs, PKCE, the app's address as its launch URL, and only the group allowed; the group too if it's new, with the people given. The secret is written to `/root/pocket-id-secrets/<app>` on 707, readable by root only, and never printed. It prints the env lines. Run it again at any time: it adds what's missing and never takes anything away (a member, a group, a URL or a secret). `--logo-url` sets the client's logo; `new-secret <app>` makes another secret.
+- **The secret goes to the app sealed**, so nobody sees it, Claude included, and Marc doesn't have to carry it (decided 8 Dec 2026, first done for Muddy Paws):
+  1. On the app's LXC, `tools/pocketid_inbox.py start` (as root) makes a one-off key pair in `/root/.pocketid-inbox` and prints its public half.
+  2. On 707, `pocketid-app seal <app> --to <that public key, saved in a file>` encrypts the secret to it (RSA-OAEP), prints the result as base64, and deletes its own copy.
+  3. That goes into `/root/.pocketid-inbox/sealed.b64` on the app's LXC, and `pocketid_inbox.py install --env /etc/<app>.env --prefix <APP> --client-id <app> --redirects "<both callback URLs>" --sealed /root/.pocketid-inbox/sealed.b64` opens it and adds the four lines, keeping the file's owner and mode and a dated backup. It stops if the lines are there already (`--replace` for a new secret), and removes the inbox whatever happens.
+  4. Restart the app (its `update.sh`, which won't restart it mid-task).
+
+  The two scripts are copied to the two LXCs by hand (`ssh_write_file`), not by the updater. **No copy of a client secret is kept in Vaultwarden:** if one is ever lost, `new-secret` makes another, sealed across the same way with `--replace`.
+- **`pocketid-app list`** shows every client (type, PKCE, URLs, allowed groups, secrets) and every group with its people, and flags a client anyone may use and a group nobody is in. It's the first thing to look at when someone sees "You are not allowed to access this service" from Pocket ID: they aren't in any of the app's groups (it caught Marc in the pilot). Taking someone out of a group stops them signing in with Pocket ID to all of its apps at once.
+- **By hand** (Admin → OIDC Clients → Add), if the script can't be used: the name, **Confidential Client** and both callback URLs; copy the secret when it's shown. Then on the client's own page (the create form doesn't have them) the logout URLs, PKCE, and the allowed group. A client made by hand gets a random ID; the script finds it by its name later.
+
+### In the app
+
+- **`tools/du_auth.py`** is copied in by the updater as `<app>/du_auth.py`, with `templates/partials/sso_button.html` and `sso_card.html`. Three lines in the app's `[files]` (section 7). It needs Authlib 1.3 or later and requests: `python3-authlib` and `python3-requests` from apt, or `authlib>=1.3,<2` and `requests` in the venv's `requirements.txt`.
+- **Four settings in `/etc/<app>.env`**, listed commented out in `deploy/<app>.env.example`. Without all four, nothing changes. The file is read when the app starts, so **restart after editing it**.
+
+  ```
+  <APP>_OIDC_ISSUER=https://auth.marctew.co.uk
+  <APP>_OIDC_CLIENT_ID=...
+  <APP>_OIDC_CLIENT_SECRET=...
+  <APP>_OIDC_REDIRECTS=https://<app>.marctew.co.uk/auth/callback http://<LAN address>:<port>/auth/callback
+  ```
+
+  `REDIRECTS` must match the client's callback URLs exactly. The app builds its callback from the request (ProxyFix's `x_proto` and `x_host`), so the LAN address comes back to the LAN address, and uses it only if it's in the list.
+- **`init_sso(app, prefix="<APP>", app_name="<App>", find=..., link=..., sign_in=..., current=...)`**, as in HomeForm's `auth.init_sso`. `find(sub)` returns the current person with that subject, `link(person, sub)` stores it (or returns why not), `sign_in(person)` is the app's own sign-in, and `current()` the signed-in person. Pass the app's own `csrf_ok` and `safe_next` where it has them. The app's `safe_next` must refuse (return its home path for) anything with a control character (ord < 32 or 127) or a backslash, anything `urlsplit` gives a scheme or netloc, and anything not starting with a single `/`: browsers strip tabs and newlines, so a plain `startswith` check lets `/<tab>/evil.example` through as `//evil.example`, and a raw newline is a 500. Its `csrf_ok` compares `.encode()`d bytes (`hmac.compare_digest` on str raises on non-ASCII). `du_auth`'s own defaults do both (v1.31).
+- **`du_auth.OPEN_ENDPOINTS` go in the `before_request`'s open list.** `/auth/sso` checks its own CSRF token and the callback its own `state`. `/auth/sso/link` goes through the login and CSRF check like any other route.
+- **The CSP's `form-action` must allow Pocket ID.** Browsers check where a form's redirect lands against `form-action`, so with `form-action 'self'` alone the sign-in button and Sign out silently do nothing. Add `du_auth.form_action_source("<APP>", app.config)`: Pocket ID's origin while SSO is set up, else nothing.
+- **Sign out** calls `du_auth.end_session_url(<login page, absolute>)` before clearing the session and goes there if it isn't `None`. After a Pocket ID sign-in that's Pocket ID's end-session page, which asks "sign out?" and comes back to the login page, so the next sign-in asks for a passkey again.
+- **The login page** includes `partials/sso_button.html` inside its card, above (not inside) the password form. While SSO is on, make the password form's button `btn-ghost` so Pocket ID is the one primary button.
+- **Settings** includes `partials/sso_card.html` under the password card, with `sso_linked`, `sso_password_off` and `sso_urls` (`unlink`, `password_off`) set. Messages for the person (a refused sign-in, "Linked") are kept in the session and shown by whichever of the two partials is on the next page, so the app needs no new message handling.
+
+### People and passwords (section 9 apps)
+
+A numbered migration, copied from HomeForm's `010_sso.sql`:
+
+```sql
+ALTER TABLE users ADD COLUMN oidc_sub TEXT;
+ALTER TABLE users ADD COLUMN password_off INTEGER NOT NULL DEFAULT 0;
+CREATE UNIQUE INDEX users_oidc_sub ON users (oidc_sub) WHERE oidc_sub IS NOT NULL;
+```
+
+- **Only Pocket ID's `sub` identifies someone**, never the name or email it sends. A `sub` nobody has gets no session: "That Pocket ID account isn't linked to anyone in <App> yet. Sign in with your password, then link it in Settings." No account is ever made from Pocket ID.
+- **Linking is done by the person, signed in, from Settings.** An admin can't link someone else: it would need their passkey. The callback checks that the person who started linking is still the one signed in, and refuses a `sub` someone else has.
+- **Only sign in with Pocket ID** (`password_off`) can only be turned on from a session that came through Pocket ID (`du_auth.came_via_sso()`), so the person has just shown it works. A right password for such an account gets "<Name> signs in with Pocket ID. Use the button above.", said only after the password is checked, so it doesn't tell a stranger who uses Pocket ID.
+- **At least one admin always keeps a working password**, so the app can be reached with Pocket ID or the internet down. Turning `password_off` on, demoting an admin and removing an admin are all refused if they'd leave no admin with one: "Keep a password on at least one admin, so you can get in if Pocket ID is down." Those passwords live in Vaultwarden.
+- **An admin's password reset turns `password_off` off**, so a reset password always works. **Unlink** turns it off too.
+- **Removing someone** (section 9) also sets `oidc_sub = NULL` in the same transaction.
+- **The lockout (section 9) is for passwords only.** A refused Pocket ID answer doesn't count against an address or a username.
+- **Taking access away now:** remove the person or reset their password in each app (bumping `gen`). Taking them out of the app's Pocket ID group stops new sign-ins but not sessions already open (up to 90 days): the apps don't ask Pocket ID again during a session, on purpose, so Pocket ID isn't in the path of every request.
+
+### Single-password apps (section 4)
+
+No users table: the linked subjects are a list, anyone listed is signed in as the app's one user, and the password always stays. Built first on Docket (`docket/auth.py`, 2728b70); every other single-password app copies its shape.
+
+- **Where:** `sso_subs`, a JSON list of strings, in the same store as the password hash (Docket's `auth.json`, a settings table elsewhere). Empty or missing means none. Whatever resets the password store, the documented recovery route, forgets the links too. Changing the password rewrites the store, so carry `sso_subs` across.
+- **The person:** a constant `OWNER = {"id": "owner", "name": "<App>"}`. `current()` is `OWNER` while the session is signed in at the current generation, else `None`.
+- **`find(sub)`** is `OWNER` only if a password is set **and** `sub` is in `sso_subs`. With no password the app is open or waiting for setup, and Pocket ID never signs anyone in to it. The button and card show nothing until a password exists.
+- **`link(person, sub)`** adds `sub` if it isn't there (linking twice is fine) and returns `None`. Several may be linked (Marc's, and Sarah's if she uses the app): each signs in as the app's one user.
+- **`sign_in(person)`** is exactly what a right password does (a new session, permanent, signed in at the current generation, a CSRF token): factor the password route's success into it and call it from both.
+- **Settings card:** `sso_linked = bool(sso_subs)`, `sso_password_off = None` (no "Only sign in with Pocket ID" switch: the password always stays), `sso_urls = {"unlink": ...}`. **Unlink** (POST, signed in, CSRF) empties the list: it removes every linked account, which is how access through Pocket ID is taken away.
+- **A password change** bumps the generation as before, signing out every session including Pocket ID ones, and keeps `sso_subs`.
+- **The lockout is for passwords only**, as for section 9 apps.
+- **Tests:** Docket's `tests/test_sso.py`: off without the settings; the button, `btn-ghost` and `form-action`; link, sign out, sign in with Pocket ID, over LAN http and through the tunnel (the callback each builds must be in `REDIRECTS`); two subjects, then Unlink; an unlinked `sub`; refused and cancelled answers not counting towards the lockout; `set_password` keeping the list and signing Pocket ID sessions out; no password means no sign-in; sign-out to Pocket ID's end-session page; and the token-authorised paths (`/api/v1/`, `/display/`, push buttons, capture) unchanged.
+
+### Phones
+
+- Safari tabs (iPhone and Mac) go straight through Pocket ID once it has a session. A home screen app shows Pocket ID inside the app with a small bar at the top and comes back to it, on Wi-Fi and away (checked on HomeForm, 8 Dec).
+- **A passkey on each device is the simple way.** Bitwarden's passkey worked on Marc's PC but didn't show on his iPhone, so he added a second passkey for the phone (iCloud Keychain) from Pocket ID's account page, by QR code from the PC. That's also the spare.
+- If a passkey is lost: an admin's one-time sign-in code from Pocket ID's admin page, or on LXC 707 `pocket-id one-time-access-token <username>` (`POCKET-ID-LXC.md` 9), then a new passkey.
+
+### Tests
+
+`tools/check_du_auth.py` runs `du_auth.py` against a fake Pocket ID on 127.0.0.1 (discovery, keys, and a token endpoint that checks the client secret and PKCE): a good sign-in; a bad signature, the wrong `aud`, `iss` or `nonce`, an expired token, no `sub`, a code for another PKCE challenge; a wrong or stale `state`; a cancel; no CSRF token; an unsafe `next`; an unregistered address; Pocket ID down or hanging (every call gives up after 10 seconds); SSO off; linking, someone else's `sub`, a different person by the end; a new signing key; sign-out; and the CSP helper. It passes on Authlib 1.3.0 and 1.9. An app's own tests stub Pocket ID and cover its side, as HomeForm's `tests/test_sso.py`: the button and CSP, link, sign in, an unlinked `sub`, a refused answer, the password switch and every rule above, removal, and sign-out. `tools/check_pocketid_app.py` runs `pocketid_app.py` against a fake of Pocket ID v2.19's admin API (whole-client updates, paged lists, caller-chosen IDs and secrets).
+
+### Adding an app: checklist
+
+- [ ] Ask Marc which Pocket ID group the app gets (usually `household`).
+- [ ] `pocketid-app app ... --group <it>` on 707, then with `--apply`; the secret sealed across into `/etc/<app>.env` (`pocketid_inbox.py start`, `seal`, `install`).
+- [ ] The design release with `du_auth.py`, and its three `[files]` lines.
+- [ ] Authlib and requests (apt or `requirements.txt`).
+- [ ] The migration (section 9 apps), `init_sso`, the open endpoints, `form-action`, Sign out, the login button, the Settings card, and the rules above, with tests.
+- [ ] Restart the app.
+- [ ] Check: link, sign out (Pocket ID's "sign out?" and back), sign in with Pocket ID, on the PC and in the iPhone's home screen app off Wi-Fi.
+- [ ] A row in `COMPLIANCE.md`.
