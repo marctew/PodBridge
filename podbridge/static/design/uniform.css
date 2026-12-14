@@ -247,6 +247,14 @@ html.full-height, html.full-height body { overscroll-behavior: none; }
 .check input { margin-top: 2px; accent-color: rgb(var(--accent)); }
 .hint { margin-top: 4px; font-size: 12px; line-height: 16px; color: rgb(var(--faint)); }
 .field + .field { margin-top: 16px; }
+/* No zoom on focus (16): iOS zooms the page into any text field under 16px when it's tapped, and doesn't zoom back
+   out. On touch screens every typed field is 16px, whatever an app's own styles say. Never fix this with
+   maximum-scale or user-scalable=no in the viewport: that stops people pinching to zoom too. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"]), select, textarea {
+    font-size: 16px !important;
+  }
+}
 
 /* --------------------------------------------------------------- badges */
 .badge, .badge-success, .badge-info, .badge-warning, .badge-danger, .badge-accent, .badge-muted {
