@@ -113,3 +113,15 @@ def test_network_errors_retry_then_fail_cleanly():
         client.check_session()
     assert "patreon.com" not in str(excinfo.value)
     assert excinfo.value.__cause__ is None
+
+
+def test_campaign_name():
+    # The shape Patreon gave for BudPod's campaign on 25 Dec 2026.
+    client, session = client_with(FakeResponse(200, {"data": {"id": "5422239", "type": "campaign",
+                                                             "attributes": {"name": "BudPod", "vanity": "budpod"}}}))
+    assert client.campaign_name("5422239") == "BudPod"
+    client, _ = client_with(FakeResponse(200, {"data": {"attributes": {"name": "", "vanity": "budpod"}}}))
+    assert client.campaign_name("5422239") == "budpod"
+    for response in (FakeResponse(404), FakeResponse(401), FakeResponse(200, {"data": None}), FakeResponse(200)):
+        client, _ = client_with(response)
+        assert client.campaign_name("5422239") is None

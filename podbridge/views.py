@@ -945,16 +945,20 @@ def sources():
     ).fetchall()
     campaign_id = request.args.get("campaign_id", "").strip()
     collections = None
+    campaign_name = None
     if campaign_id:
         if not campaign_id.isdigit():
             flash("Campaign ID must be a number.", "error")
         else:
             store = get_store()
             try:
-                collections = patreon_client(store).list_collections(campaign_id)
+                client = patreon_client(store)
+                collections = client.list_collections(campaign_id)
+                campaign_name = client.campaign_name(campaign_id)  # for the label: "BudPod", not "All posts"
             except PATREON_FAILURES as exc:
                 flash(patreon_failure(store, exc), "error")
     return render_template("sources.html", sources=rows, campaign_id=campaign_id, collections=collections,
+                           campaign_name=campaign_name,
                            missing_dates=missing_youtube_dates(db), backfill=backfill_status())
 
 
@@ -994,6 +998,21 @@ def add_source():
         )
     flash(f"Added {label}." if cur.rowcount else "That collection is already a source.",
           "ok" if cur.rowcount else "warn")
+    return redirect(url_for("main.sources"))
+
+
+@bp.post("/sources/<int:source_id>/rename")
+def rename_source(source_id: int):
+    label = " ".join(request.form.get("label", "").split())[:120]
+    if not label:
+        flash("Give the source a name.", "error")
+        return redirect(url_for("main.sources"))
+    db = get_db()
+    with db:
+        cur = db.execute("UPDATE sources SET label = ? WHERE id = ?", (label, source_id))
+    if not cur.rowcount:
+        abort(404)
+    flash(f"Renamed to {label}.", "ok")
     return redirect(url_for("main.sources"))
 
 

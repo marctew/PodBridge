@@ -72,6 +72,7 @@ class PatreonClient(Protocol):
     def check_session(self) -> bool: ...
     def list_posts(self, campaign_id: str, collection_id: str | None) -> list[Post]: ...
     def list_collections(self, campaign_id: str) -> list[Collection]: ...
+    def campaign_name(self, campaign_id: str) -> str | None: ...
     def get_post(self, post_id: str) -> Post | None: ...
     def get_post_text(self, post_id: str) -> str | None: ...
 
@@ -251,6 +252,14 @@ class HttpPatreonClient:
         if status != 200:
             return None
         return _str(_dig(body, "data", "attributes", "content"))
+
+    def campaign_name(self, campaign_id: str) -> str | None:
+        """The creator's name ("BudPod"), for a new source's label. None if Patreon won't say."""
+        status, body = self._get(f"/api/campaigns/{campaign_id}", {"fields[campaign]": "name,vanity", **JSONAPI})
+        if status != 200:
+            return None
+        attrs = _dig(body, "data", "attributes") or {}
+        return _str(attrs.get("name")) or _str(attrs.get("vanity"))
 
     def list_collections(self, campaign_id: str) -> list[Collection]:
         params = {"filter[campaign_id]": campaign_id, "fields[collection]": "title,num_posts", **JSONAPI}

@@ -512,3 +512,10 @@ button.chip.chip-on { color: rgb(var(--accent)); border-color: rgb(var(--accent)
 .card-star button:hover { transform: scale(1.1); filter: none; }
 .card-star button:disabled { opacity: .5; cursor: progress; }
 @media (hover: none) { .card-star button { opacity: 1; width: 2.25rem; height: 2.25rem; } }
+
+/* Sources: click a source's name to rename it */
+.rename > summary { cursor: pointer; list-style: none; }
+.rename > summary::-webkit-details-marker { display: none; }
+.rename > summary:hover { color: rgb(var(--accent)); }
+.rename[open] > form { margin: .5rem 0; flex-wrap: nowrap; }
+.rename[open] > form input { min-width: 0; flex: 1 1 12rem; }

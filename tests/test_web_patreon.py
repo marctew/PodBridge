@@ -91,3 +91,29 @@ def test_sources_rejects_non_numeric_ids(authed):
 def test_toggle_source(app, authed):
     html = post(authed, "/sources/1/toggle", page="/sources").get_data(as_text=True)
     assert ">Enable<" in html
+
+
+def test_a_new_source_is_named_after_the_creator(app, authed):
+    # Patreon's campaign name ("BudPod") labels the source, not the "All posts" option (BudPod, 25 Dec 2026).
+    use_client(app, FakePatreonClient(collections=[Collection("1968959", "Player 4", 7)], name="BudPod"))
+    html = authed.get("/sources?campaign_id=5422239").get_data(as_text=True)
+    assert 'id="default_label" value="BudPod"' in html and 'placeholder="BudPod"' in html
+    assert 'data-title="BudPod: Player 4"' in html
+    html = post(authed, "/sources", page="/sources", campaign_id="5422239", collection_id="all",
+                default_label="BudPod", label="").get_data(as_text=True)
+    assert "Added BudPod." in html
+
+
+def test_without_a_creator_name_the_label_is_as_before(app, authed):
+    use_client(app, FakePatreonClient(collections=[Collection("1968959", "Player 4", 7)]))
+    html = authed.get("/sources?campaign_id=5422239").get_data(as_text=True)
+    assert 'id="default_label" value="All posts"' in html and 'data-title="Player 4"' in html
+
+
+def test_rename_source(app, authed):
+    html = post(authed, "/sources/1/rename", page="/sources", label="  Button   Boys ").get_data(as_text=True)
+    assert "Renamed to Button Boys." in html and 'value="Button Boys"' in html
+    assert "Give the source a name" in post(authed, "/sources/1/rename", page="/sources", label=" ").get_data(as_text=True)
+    token = csrf_from(authed.get("/sources"))
+    assert authed.post("/sources/999/rename", data={"csrf_token": token, "label": "x"}).status_code == 404
+    assert authed.post("/sources/1/rename", data={"label": "no token"}).status_code == 400

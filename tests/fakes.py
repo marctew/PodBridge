@@ -38,8 +38,10 @@ class FakeSession:
 
 class FakePatreonClient:
     def __init__(self, posts: list[Post] | None = None, logged_in: bool = True,
-                 collections: list[Collection] | None = None, error: Exception | None = None):
+                 collections: list[Collection] | None = None, error: Exception | None = None,
+                 name: str | None = None):
         self.posts = posts or []
+        self.name = name
         self.logged_in = logged_in
         self.collections = collections or []
         self.error = error
@@ -57,6 +59,9 @@ class FakePatreonClient:
 
     def list_collections(self, campaign_id: str) -> list[Collection]:
         return list(self.collections)
+
+    def campaign_name(self, campaign_id: str) -> str | None:
+        return self.name
 
     def get_post(self, post_id: str) -> Post | None:
         self.list_calls.append(("post", post_id))
