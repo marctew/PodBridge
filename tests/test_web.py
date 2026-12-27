@@ -127,3 +127,14 @@ def test_csrf_token_can_come_as_a_header(authed):
     token = csrf_from(authed.get("/settings"))
     assert authed.post("/logout", headers={"X-CSRF-Token": "wrong"}).status_code == 400
     assert authed.post("/logout", headers={"X-CSRF-Token": token}).status_code == 302
+
+
+def test_filter_tabs_scroll_in_their_own_box_on_phones():
+    """Matching's tabs were an inline block with no width limit, so at 375px they made the whole page scroll sideways."""
+    import re
+    from pathlib import Path
+
+    css = (Path(__file__).parent.parent / "podbridge" / "static" / "style.css").read_text(encoding="utf-8")
+    phone = css.split("/* Touch-sized controls", 1)[1]
+    rule = re.search(r"\n  \.tabs \{([^}]*)\}", phone).group(1)
+    assert "overflow-x: auto" in rule and "max-width: calc(100% + .75rem)" in rule
