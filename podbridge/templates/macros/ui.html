@@ -36,7 +36,7 @@
 {#- items: [(href, label, active)] -#}
 {% macro tabs(items) -%}
 <div class="scroll-x" style="margin-bottom:24px"><div class="tabs">
-  {% for href, label, active in items %}<a href="{{ href }}" class="{{ 'active' if active }}">{{ label }}</a>{% endfor %}
+  {% for href, label, active in items %}<a href="{{ href }}" class="{{ 'active' if active }}"{% if active %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
 </div></div>
 {%- endmacro %}
 
@@ -54,9 +54,9 @@
 </div>
 {%- endmacro %}
 
-{#- What needs you, first on the page (spec 6). tone: warning | danger | quiet. Its button goes in the call block. -#}
+{#- What needs you, first on the page (spec 6). tone: warning | danger | success | quiet. Its button goes in the call block. -#}
 {% macro needs(title, body=None, tone='warning', glyph=None) -%}
-<div class="du-needs{{ ' du-needs-' ~ tone if tone != 'warning' }}">{{ icon(glyph or ('info' if tone == 'quiet' else 'alert')) }}
+<div class="du-needs{{ ' du-needs-' ~ tone if tone != 'warning' }}">{{ icon(glyph or {'quiet': 'info', 'success': 'check-circle'}.get(tone, 'alert')) }}
   <div class="du-needs-text"><strong>{{ title }}</strong>{% if body %}<div class="muted">{{ body }}</div>{% endif %}</div>
   {% if caller %}{{ caller() }}{% endif %}
 </div>
