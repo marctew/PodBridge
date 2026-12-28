@@ -1,40 +1,41 @@
 {% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_header, empty_state %}
 {% from "_media.html" import show_tile, episode_row with context %}
 {% block title %}{{ 'Search' if query else 'Library' }}{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>Library</h1>
-  <a class="muted push-right" href="{{ url_for('main.list_page') }}">★ My List</a>
+{% call page_header("Library") %}
+  <a class="btn btn-ghost" href="{{ url_for('main.list_page') }}">{{ icon('star', 'icon-sm') }}My List</a>
   <form method="post" action="{{ url_for('main.refresh_episodes') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="next" value="{{ url_for('main.library_page') }}">
-    <button type="submit" class="secondary">Refresh</button>
+    <button type="submit" class="btn btn-ghost">{{ icon('refresh', 'icon-sm') }}Refresh</button>
   </form>
-</div>
+{% endcall %}
 
 <form method="get" class="search-bar" role="search">
   <label for="q" class="sr-only">Search the library</label>
-  <input id="q" name="q" type="search" value="{{ query }}" placeholder="Search episodes and shows" autocomplete="off">
-  <button type="submit" class="secondary">Search</button>
+  <input id="q" name="q" type="search" class="input" value="{{ query }}" placeholder="Search episodes and shows" autocomplete="off">
+  <button type="submit" class="btn btn-ghost" aria-label="Search">{{ icon('search', 'icon-sm') }}</button>
 </form>
 
 {% if query %}
   {% if found_shows %}
-    <h2 class="section-title">Shows</h2>
+    <h2 class="h2 section-title">Shows</h2>
     <div class="show-grid">{% for show in found_shows %}{{ show_tile(show) }}{% endfor %}</div>
   {% endif %}
-  <h2 class="section-title">Episodes{% if found_episodes %} <span class="muted">{{ found_episodes | length }}{{ '+' if found_episodes | length >= 100 else '' }}</span>{% endif %}</h2>
+  <h2 class="h2 section-title">Episodes{% if found_episodes %} <span class="muted">{{ found_episodes | length }}{{ '+' if found_episodes | length >= 100 else '' }}</span>{% endif %}</h2>
   {% if found_episodes %}
     <ol class="ep-list">{% for e in found_episodes %}{{ episode_row(e, with_show=True) }}{% endfor %}</ol>
   {% else %}
     <p class="muted">No episodes match “{{ query }}”.</p>
   {% endif %}
-  <p><a href="{{ url_for('main.library_page') }}">← All shows</a></p>
+  <p class="section-title"><a class="btn btn-ghost btn-sm" href="{{ url_for('main.library_page') }}">{{ icon('chevron-left', 'icon-sm') }}All shows</a></p>
 {% elif shows %}
   <div class="show-grid">
     {% for show in shows %}{{ show_tile(show) }}{% endfor %}
   </div>
 {% else %}
-  <p class="muted">No shows yet. Add a source on the <a href="{{ url_for('main.sources') }}">Sources</a> page.</p>
+  {{ empty_state("No shows yet", "Add a Patreon campaign or a YouTube channel on the Sources page and its shows turn up here.", "grid") }}
 {% endif %}
 {% endblock %}

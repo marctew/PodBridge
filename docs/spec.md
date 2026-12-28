@@ -216,6 +216,7 @@ Patreon post URLs accept a timestamp parameter that starts the video at a given 
 - **Resume position** for an episode = the further of the Patreon position and the Pocket Casts position, unless either side says played.
 - **Episodes page:** each matched, unfinished row gets a "Continue on Patreon" link: the post URL plus the timestamp parameter set to `floor(resume position)`.
 - **Dashboard:** a "Continue watching" list of in-progress episodes, most recently touched first, each with that link.
+  - **Since 0.2.0** it's the top of one "Next" list on Home: part-played, then My List, then the next episode of each show, with "How long have you got?" chips.
 - **Stable redirect endpoints** (behind the app login), so I can bookmark them or call them from an iOS Shortcut:
   - `GET /go/<episode_id>` -> 302 to the Patreon URL at the resume position.
   - `GET /go/latest` -> same, for the most recently touched in-progress episode.

@@ -37,16 +37,16 @@ It's self-hosted, for one user, and has a Plex-style web interface.
   - It marks played only when you're within the last minute.
 - **Library, Home and History:**
   - **Library:** show grid with series art, and search.
-  - **Home rows:** Continue watching, Up next, Recently watched and Recently added.
+  - **Home:** one **Next** list (what's part-played, then My List, then the next episode of each show you follow), and **How long have you got?** to see only what you could finish in 15 minutes, 30 minutes or an hour.
   - **History:** what you watched or listened to, by day.
 - **On your phone:**
   - **Bottom tab bar:** it's laid out for phones.
   - **Open with:** tapping a thumbnail asks whether to watch the video or listen in Pocket Casts. On iPhone both open the apps directly.
   - **Home Screen:** add it to your Home Screen for a full-screen app with its own icon.
 - **Housekeeping:**
-  - **Mark played/unplayed:** per episode.
+  - **Mark played/unplayed:** per episode, with **Undo**.
   - **Catch-up:** marks an episode and everything older played, with undo.
-  - **Hide:** hides episodes you don't care about.
+  - **Hide:** hides episodes you don't care about, with **Undo**.
   - **Problem banner:** appears when a login expires.
   - **Backup and restore:** of the whole database.
 
@@ -120,23 +120,25 @@ Your normal email and password. PodBridge keeps a refresh token, so it doesn't l
 
 ## Day to day
 
-- **Home:** Continue watching, My List, Up next, Recently watched and Recently added, plus connection and sync status.
+- **Home:**
+  - **Next:** what you started in the last month (latest first), then My List in your order, then the next episode of each show you follow. Anything part-played but untouched for a month comes last.
+  - **How long have you got?** 15 min, 30 min or 1 hour shows only what you could finish in that time, going by what's left.
+  - **✓** marks an episode played. **Undo** is on the message for a few moments, and puts back the exact place you were at.
+  - **New this week** and **Recently watched** are below, and the last line says when it last synced and whether a login needs you.
 - **Library:** shows and search. On a show page:
   - **Filters:** All, In progress, Unwatched, Played and Hidden.
   - **Per episode:**
-    - **↻ Sync now:** fresh progress from both sides, then the normal rules.
-    - **✓ Mark played** or **Mark unplayed:** writes to Pocket Casts immediately.
-    - **⏪ This & older played:** catch-up for backlogs, with **↶ Undo**.
-    - **☆ My List:** save it for later (and star it in Pocket Casts).
-    - **Hide.**
+    - **My List:** save it for later (and star it in Pocket Casts).
+    - **Mark played** or **Mark unplayed:** writes to Pocket Casts immediately, with **Undo**. An episode with no Pocket Casts match is marked in PodBridge only.
+    - **⋯** has the rest: open it, change its match, **Sync now** (fresh progress from both sides, then the normal rules), **Played up to here** (catch-up for backlogs, with **Undo**) and **Hide**.
   - **Hide N unmatched:** clears out posts that will never be in the podcast.
-- **Episode pages:** tap an episode's title. Shows the Patreon post text or YouTube description, plus Pocket Casts show notes when they differ, fetched on first view and cached (↻ Refresh notes to fetch again). Timestamps like 12:30 open the episode at that point, with the usual "Open with…" choice.
-- **My List** (from Home or Library): episodes saved for later. Drag to reorder, or ↑/↓ on a phone. Stars sync both ways with Pocket Casts: starring there adds an episode here, unstarring removes it. The star write uses an unofficial API field, so if it fails PodBridge keeps the episode in My List and says so.
+- **Episode pages:** tap an episode's title. Shows the Patreon post text or YouTube description, plus Pocket Casts show notes when they differ, fetched on first view and cached (**Refresh notes** fetches them again). Timestamps like 12:30 open the episode at that point, with the usual "Open with…" choice.
+- **My List** (from Home or Library): episodes saved for later. Drag to reorder, or use the arrows. Stars sync both ways with Pocket Casts: starring there adds an episode here, unstarring removes it. The star write uses an unofficial API field, so if it fails PodBridge keeps the episode in My List and says so.
 - **Matching:** every episode with its match. Click the Match column to change one.
 - **Activity:** every sync run, and what it did to each episode.
 - **History:** day by day, what you watched or listened to, and how far.
 - **`/go/latest`:** bookmark it, or use it from an iOS Shortcut. It opens the most recently touched in-progress episode at the right point.
-- **API** (for Home Assistant, Docket, Vital Signs and displays): make a token in **Settings → API tokens**. Status, feeds (Continue watching, new episodes, Up next, My List, history, syncs), actions (sync now, mark played or unplayed, My List), live events, webhooks and a Continue watching display page. See [docs/API.md](docs/API.md).
+- **API** (for Home Assistant, Docket, Vital Signs and displays): make a token in **Settings → API tokens**. Status, feeds (Next, Continue watching, new episodes, Up next, My List, history, syncs), actions (sync now, mark played or unplayed, My List), live events, webhooks and a Continue watching display page. See [docs/API.md](docs/API.md).
 
 ## Updating
 

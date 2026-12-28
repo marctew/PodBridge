@@ -156,7 +156,7 @@ def add_sub(app, sub):
 
 
 def failures(app):
-    return app.extensions.get("login_failures", {})
+    return app.extensions["login_lockout"]._failed
 
 
 # ---- SSO off -----------------------------------------------------------------------------------
@@ -164,7 +164,7 @@ def failures(app):
 def test_off_without_the_settings(app):
     w = Way(app)
     page = w.get("/login").get_data(as_text=True)
-    assert "Pocket ID" not in page and "<button type=\"submit\">Log in</button>" in page
+    assert "Pocket ID" not in page and '<button type="submit" class="btn btn-primary">Sign in</button>' in page
     w.password()
     settings = w.get("/settings").get_data(as_text=True)
     assert "Pocket ID" not in settings and 'id="sso"' not in settings
@@ -177,8 +177,10 @@ def test_off_without_the_settings(app):
     assert r.status_code == 302 and r.headers["Location"].endswith("/login")
 
 
-def test_no_csp_is_added(sso_app):
-    assert "Content-Security-Policy" not in Way(sso_app).get("/login").headers
+def test_the_csp_lets_the_sign_in_button_reach_pocket_id(sso_app):
+    """Browsers hold a form's redirect to form-action too: with 'self' alone the button silently does nothing."""
+    policy = Way(sso_app).get("/login").headers["Content-Security-Policy"]
+    assert re.search(r"form-action 'self' https://[a-z.]+(;|$)", policy)
 
 
 # ---- SSO on: the login page and Settings ----------------------------------------------------------
@@ -187,7 +189,7 @@ def test_no_csp_is_added(sso_app):
 def test_login_page_offers_pocket_id_and_still_the_password(sso_app, way):
     page = Way(sso_app, way).get("/login").get_data(as_text=True)
     assert "Sign in with Pocket ID" in page and 'name="password"' in page
-    assert '<button type="submit" class="btn btn-ghost">Log in</button>' in page
+    assert '<button type="submit" class="btn btn-ghost">Sign in</button>' in page
     assert page.index("Sign in with Pocket ID") < page.index('name="password"')
     # its own form, not inside the password one
     assert page.index('action="/auth/sso"') < page.index("</form>") < page.index('name="password"')

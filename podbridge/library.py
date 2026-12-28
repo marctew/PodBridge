@@ -3,6 +3,7 @@ with resume positions, progress and artwork keys for the Plex-style pages."""
 
 from __future__ import annotations
 
+import math
 import re
 import sqlite3
 import unicodedata
@@ -189,6 +190,48 @@ def up_next(shows: list[Show], limit: int = 12) -> list[dict]:
     return [episode for _, episode in picks[:limit]]
 
 
+STALE = timedelta(days=30)         # part-played but untouched for this long: still in Next, but at the end
+
+
+def next_list(shows: list[Show], list_ids: list[int]) -> list[dict]:
+    """Home's one list: what to play next, each episode once. What you're part-way through comes first (most
+    recent first), then My List in your order, then the next episode of each show you follow, and last whatever
+    you started more than a month ago and haven't gone back to, so it doesn't bury the rest.
+    Adds `why` ('started' | 'list' | 'follows') and `left_secs` (None when the length isn't known)."""
+    started = continue_watching(shows, None)
+    cutoff = datetime.now(timezone.utc) - STALE
+    recent = [e for e in started if e["touched"] and e["touched"] >= cutoff]
+    fresh = {e["id"] for e in recent}
+    picks = ([("started", e) for e in recent]
+             + [("list", e) for e in in_order(shows, list_ids) if e["state"] != "played"]
+             + [("follows", e) for e in up_next(shows)]
+             + [("started", e) for e in started if e["id"] not in fresh])
+    out, seen = [], set()
+    for why, ep in picks:
+        if ep["id"] not in seen:
+            seen.add(ep["id"])
+            out.append({**ep, "why": why, "left_secs": left_secs(ep)})
+    return out
+
+
+def left_secs(ep: dict) -> float | None:
+    if not ep["duration_secs"]:
+        return None
+    return max(0.0, ep["duration_secs"] - (ep["resume"].position_secs if ep["resume"] else 0))
+
+
+def left_minutes(secs: float) -> int:
+    """Rounded up, so "15 min left" really does fit in 15 minutes."""
+    return max(1, math.ceil(secs / 60))
+
+
+def fits(episodes: list[dict], minutes: int | None) -> list[dict]:
+    """The ones you could finish in `minutes`; None is any length. An unknown length never fits."""
+    if minutes is None:
+        return episodes
+    return [e for e in episodes if e["left_secs"] is not None and left_minutes(e["left_secs"]) <= minutes]
+
+
 def new_this_week(shows: list[Show], limit: int = 16) -> list[dict]:
     """Unwatched episodes published in the last 7 days, newest first."""
     cutoff = datetime.now(timezone.utc) - NEW_THIS_WEEK
@@ -217,12 +260,6 @@ def fold(text: str) -> str:
     text = "".join(ch for ch in text if not unicodedata.combining(ch))
     text = re.sub(r"[‘’“”'\"]", "", text).replace("–", "-").replace("—", "-")
     return text.casefold()
-
-
-def recently_added(shows: list[Show], limit: int = 16) -> list[dict]:
-    eps = [e for e in all_episodes(shows) if e["published_at"]]
-    eps.sort(key=lambda e: _ts(e["published_at"]), reverse=True)
-    return eps[:limit]
 
 
 def _ts(value: str) -> float:

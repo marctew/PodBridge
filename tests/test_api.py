@@ -77,7 +77,7 @@ def get_db_rows(app, sql, *args):
 def test_meta_lists_what_podbridge_offers(app, authed):
     meta = authed.get("/api/v1/meta").get_json()
     assert meta["app"] == "podbridge" and meta["api"] == 1 and meta["accent"] == "violet"
-    assert [f["name"] for f in meta["feeds"]] == ["continue", "new", "up_next", "my_list", "history", "syncs"]
+    assert [f["name"] for f in meta["feeds"]] == ["next", "continue", "new", "up_next", "my_list", "history", "syncs"]
     actions = {a["name"]: a for a in meta["actions"]}
     assert set(actions) == {"sync_now", "mark_played", "mark_unplayed", "list_add", "list_remove"}
     assert actions["sync_now"]["limit"] == "6/hour" and actions["list_add"]["body"] == {"episode_id": "int"}

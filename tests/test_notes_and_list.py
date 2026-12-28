@@ -170,10 +170,10 @@ def test_star_toggle_stars_in_pocketcasts_and_shows_on_home(app, authed):
     html = authed.post(f"/episodes/{ep_id}/list", data={"csrf_token": csrf_from(page), "in_list": "1",
                                                          "next": f"/episodes/{ep_id}"},
                        follow_redirects=True).get_data(as_text=True)
-    assert "starred in Pocket Casts" in html and "★ In My List" in html
+    assert "starred in Pocket Casts" in html and "In My List</button>" in html
     assert pc.stars == [("pc-ep-peep", "pc-podcast-bb", True)]
     home = authed.get("/").get_data(as_text=True)
-    assert "My List" in home and "Edit list" in home
+    assert "My List" in home and "Edit My List" in home
     listing = authed.get("/list").get_data(as_text=True)
     assert "Try Not to Peep" in listing and "Remove" in listing
     # The next refresh doesn't undo or duplicate it (the star now matches).

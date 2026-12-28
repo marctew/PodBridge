@@ -1,27 +1,30 @@
 {#- PodBridge's shell, from Design Uniformity's templates/base.html: sidebar on desktop, top bar and
-    bottom nav on phones. Media category, so the default violet accent. No Alpine: the phone's More
-    menu is the shared <details class="nav-more"> (DESIGN-SPEC 6.2). -#}
+    bottom nav on phones. Media category, so the default violet accent. The CSP is script-src 'self': no inline
+    <script> or on…= handler, so theme-head.js and podbridge.js do what those would. Signed out, a page is a
+    du-signin card. -#}
 {% from "macros/icons.html" import icon %}
 {% set nav = [
-  ('main.dashboard', 'Home', 'home'),
-  ('main.library_page', 'Library', 'grid'),
-  ('main.episodes', 'Matching', 'link'),
-  ('main.activity', 'Activity', 'activity'),
-  ('main.sources', 'Sources', 'stack'),
-  ('main.settings', 'Settings', 'settings'),
+  ('main.dashboard', 'Home', 'home', ()),
+  ('main.library_page', 'Library', 'grid', ('main.show_page', 'main.episode_page', 'main.list_page')),
+  ('main.episodes', 'Matching', 'link', ('main.match_episode',)),
+  ('main.activity', 'Activity', 'activity', ('main.history_page', 'main.stats_page')),
+  ('main.sources', 'Sources', 'stack', ('main.source_rules', 'main.link_source_form')),
+  ('main.settings', 'Settings', 'settings', ('main.about',)),
 ] %}
 <!doctype html>
 <html lang="en-GB" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  {% include "partials/theme_head.html" %}
+  <meta name="theme-color" content="#090b11">
+  <meta name="csrf-token" content="{{ csrf_token() }}">
+  <script src="{{ url_for('static', filename='theme-head.js') }}"></script>
   <title>{% block title %}PodBridge{% endblock %} · PodBridge</title>
   <link rel="stylesheet" href="{{ url_for('static', filename='design/uniform.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <link rel="icon" href="{{ url_for('static', filename='img/icon.svg') }}" type="image/svg+xml">
   <link rel="icon" href="{{ url_for('static', filename='favicon.ico') }}" sizes="32x32">
-  {#- Home screen (Design Uniformity PWA-ICONS.md 2). theme-color comes from partials/theme_head.html. -#}
+  {#- Home screen (Design Uniformity PWA-ICONS.md 2). -#}
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='apple-touch-icon.png', v=app_version) }}">
   <meta name="apple-mobile-web-app-title" content="PodBridge">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -30,192 +33,87 @@
   <script src="{{ url_for('static', filename='design/confirm.js') }}" defer></script>
   <script src="{{ url_for('static', filename='design/sidebar.js') }}" defer></script>
   <script src="{{ url_for('static', filename='design/scroll-fade.js') }}" defer></script>
+  <script type="module" src="{{ url_for('static', filename='podbridge.js') }}"></script>
 </head>
-<body class="{{ 'signed-in' if is_signed_in() else 'signed-out' }}">
-{% macro problem_banners() %}
-  {% for p in problems or [] %}
-  <div class="banner banner-danger problem" role="alert">{{ icon('alert', 'icon') }}
-    <div class="problem-text"><strong>{{ p.text }}</strong>{% if p.since %}<div class="muted">Since {{ p.since | localtime }}.</div>{% endif %}</div>
-    <a class="problem-action" href="{{ p.link }}">{{ p.action }} →</a>
-  </div>
-  {% endfor %}
-{% endmacro %}
+{% macro brand(cls="") %}<a href="{{ url_for('main.dashboard') }}" class="brand {{ cls }}"><img src="{{ url_for('static', filename='img/icon.svg') }}" alt=""><span>Pod<span class="brand-gradient">Bridge</span></span></a>{% endmacro %}
 {% macro flashes() %}
   {% for category, message in get_flashed_messages(with_categories=true) %}
     {% if category in ('error', 'warn') %}
-    <div class="banner banner-{{ 'danger' if category == 'error' else 'warning' }} flash flash-{{ category }}" role="status">{{ icon('alert', 'icon') }}<div>{{ message }}</div></div>
+    <div class="banner banner-{{ 'danger' if category == 'error' else 'warning' }}" role="alert">{{ icon('alert', 'icon') }}<div>{{ message }}</div></div>
     {% else %}
-    <template class="flash-toast" data-level="{{ category }}">{{ message }}</template>
+    <template class="flash-toast"{% if category.startswith('undo:') %} data-undo="{{ category[5:] }}"{% endif %}>{{ message }}</template>
     {% endif %}
   {% endfor %}
 {% endmacro %}
+{% macro active(endpoint, also) %}{{ 'active' if request.endpoint == endpoint or request.endpoint in also }}{% endmacro %}
+{% macro here(endpoint) %}{% if request.endpoint == endpoint %} aria-current="page"{% endif %}{% endmacro %}
 {% if is_signed_in() %}
+<body>
 <div class="shell">
   <aside class="sidebar">
-    <a href="{{ url_for('main.dashboard') }}" class="brand"><img src="{{ url_for('static', filename='img/icon.svg') }}" alt=""><span>Pod<span class="brand-gradient">Bridge</span></span></a>
+    {{ brand() }}
     <nav class="nav" aria-label="Main">
-      {% for endpoint, label, glyph in nav %}
-      <a href="{{ url_for(endpoint) }}" class="nav-link {{ 'active' if request.endpoint == endpoint }}" {% if request.endpoint == endpoint %}aria-current="page"{% endif %} title="{{ label }}">{{ icon(glyph, 'icon h-5 w-5') }}{{ label }}</a>
+      {% for endpoint, label, glyph, also in nav %}
+      <a href="{{ url_for(endpoint) }}" class="nav-link {{ active(endpoint, also) }}"{{ here(endpoint) }} title="{{ label }}">{{ icon(glyph, 'icon h-5 w-5') }}{{ label }}</a>
       {% endfor %}
     </nav>
     {% include "partials/sidebar_toggle.html" %}
-    {% with signout_url=url_for('auth.logout'), about_url=url_for('main.about') %}{% include "partials/sidebar_foot.html" %}{% endwith %}
+    {% with signout_url=url_for('auth.logout'), about_url=url_for('main.about') %}{% include "shell/sidebar_foot.html" %}{% endwith %}
   </aside>
   <header class="topbar">
-    <a href="{{ url_for('main.dashboard') }}" class="brand topbar-brand"><img src="{{ url_for('static', filename='img/icon.svg') }}" alt=""><span>Pod<span class="brand-gradient">Bridge</span></span></a>
+    {{ brand('topbar-brand') }}
     <form method="post" action="{{ url_for('auth.logout') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="btn-icon" aria-label="Sign out" title="Sign out">{{ icon('logout', 'icon') }}</button>
     </form>
   </header>
   <main class="main">
-    {{ problem_banners() }}
+    {% for p in problems or [] %}
+    <div class="du-needs du-needs-danger" role="alert">{{ icon('alert', 'icon') }}
+      <div class="du-needs-text"><strong>{{ p.text }}</strong>{% if p.since %}<div class="muted">Since {{ p.since | localtime }}.</div>{% endif %}</div>
+      <a class="btn btn-primary" href="{{ p.link }}">{{ p.action }}</a>
+    </div>
+    {% endfor %}
     {{ flashes() }}
     {% block content %}{% endblock %}
   </main>
-  {#- Phones: up to five entries; with more, the fifth is More, a menu of the rest (DESIGN-SPEC 6.2). -#}
-  {% set fits = nav | length <= 5 %}
+  {#- Phones: four entries, and More with the rest (DESIGN-SPEC 6.2). -#}
   <nav class="bottom-nav" aria-label="Main">
-    {% for endpoint, label, glyph in (nav if fits else nav[:4]) %}
-    <a href="{{ url_for(endpoint) }}" class="{{ 'active' if request.endpoint == endpoint }}" {% if request.endpoint == endpoint %}aria-current="page"{% endif %}>{{ icon(glyph, 'icon h-5 w-5') }}{{ label }}</a>
+    {% for endpoint, label, glyph, also in nav[:4] %}
+    <a href="{{ url_for(endpoint) }}" class="{{ active(endpoint, also) }}"{{ here(endpoint) }}>{{ icon(glyph, 'icon h-5 w-5') }}{{ label }}</a>
     {% endfor %}
-    {% if not fits %}{% set rest = nav[4:] %}
+    {% set rest = nav[4:] %}
     <details class="menu-wrap nav-more">
-      <summary class="{% for endpoint, label, glyph in rest if request.endpoint == endpoint %}active{% endfor %}">{{ icon('more', 'icon h-5 w-5') }}More</summary>
+      <summary class="{% for endpoint, label, glyph, also in rest %}{{ active(endpoint, also) }}{% endfor %}">{{ icon('more', 'icon h-5 w-5') }}More</summary>
       <div class="menu">
-        {% for endpoint, label, glyph in rest %}
-        <a href="{{ url_for(endpoint) }}" class="menu-item {{ 'active' if request.endpoint == endpoint }}" {% if request.endpoint == endpoint %}aria-current="page"{% endif %}>{{ icon(glyph, 'icon-sm') }}{{ label }}</a>
+        {% for endpoint, label, glyph, also in rest %}
+        <a href="{{ url_for(endpoint) }}" class="menu-item {{ active(endpoint, also) }}"{{ here(endpoint) }}>{{ icon(glyph, 'icon-sm') }}{{ label }}</a>
         {% endfor %}
+        <a href="{{ url_for('main.about') }}" class="menu-item"{{ here('main.about') }}>{{ icon('info', 'icon-sm') }}About</a>
       </div>
     </details>
-    {% endif %}
   </nav>
 </div>
-<dialog id="open-with" aria-labelledby="open-with-title">
+<dialog id="open-with" class="card" aria-labelledby="open-with-title">
   <p class="eyebrow">Open with</p>
-  <h2 id="open-with-title"></h2>
+  <h2 class="h2" id="open-with-title"></h2>
   <p class="muted" id="open-with-position"></p>
   <div class="open-with-choices">
-    <a class="button" id="open-with-video" rel="noopener"></a>
-    <a class="button secondary-button" id="open-with-pc" rel="noopener"></a>
+    <a class="btn btn-primary" id="open-with-video" rel="noopener">{{ icon('play', 'icon') }}<span></span></a>
+    <a class="btn btn-ghost" id="open-with-pc" rel="noopener">{{ icon('headphones', 'icon') }}Listen in Pocket Casts</a>
+    <a class="btn btn-ghost" id="open-with-info" hidden>{{ icon('info', 'icon') }}Episode info</a>
+    <button type="button" class="btn" id="open-with-cancel">Cancel</button>
   </div>
-  <a class="open-with-info" id="open-with-info" hidden>&#9432; Episode info</a>
-  <button type="button" class="link" id="open-with-cancel">Cancel</button>
 </dialog>
 {% else %}
-<main class="main signed-out-main">
-  {{ problem_banners() }}
+<body class="du-signin signed-out">
+<main class="card card-pad stack">
+  <div class="du-signin-brand"><img src="{{ url_for('static', filename='img/icon.svg') }}" alt=""><span>Pod<span class="brand-gradient">Bridge</span></span></div>
   {{ flashes() }}
   {{ self.content() }}
 </main>
 {% endif %}
 <div id="toasts" class="toasts"></div>
-  <script>
-    (function () {
-      var ua = navigator.userAgent;
-      var ios = /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-
-      // iPhone/iPad: open the YouTube, Patreon or Pocket Casts app. iOS hands a link to an app only
-      // when the tap goes straight to the app's web address (a universal link); a redirect through
-      // /go/<id> keeps it in Safari. So point links at their direct URL (position from the last sync).
-      if (ios) {
-        document.documentElement.classList.add("ios");
-        document.querySelectorAll("a[data-direct]").forEach(function (a) {
-          if (!a.dataset.direct) return;
-          a.href = a.dataset.direct;
-          a.removeAttribute("target");
-        });
-        document.querySelectorAll('a[href^="https://www.youtube.com/"], a[href^="https://www.patreon.com/"]')
-          .forEach(function (a) { a.removeAttribute("target"); });
-      }
-
-      // The phone's More menu (DESIGN-SPEC 6.2) closes on a tap outside it, or Escape.
-      var more = document.querySelector(".nav-more");
-      if (more) {
-        document.addEventListener("click", function (e) { if (more.open && !more.contains(e.target)) more.open = false; });
-        document.addEventListener("keydown", function (e) { if (e.key === "Escape") more.open = false; });
-      }
-
-      // Buttons with data-confirm ask first, in an inline popover (design/confirm.js, spec 7.10).
-
-      // ☆ on Home cards: toggle My List in place (the form still works without this).
-      // Toasts (spec 7.10): the result of an action, gone after a few seconds.
-      var say = function (text, level) {
-        var box = document.getElementById("toasts");
-        if (!box) return;
-        var el = document.createElement("div");
-        el.className = "toast" + (level === "warn" || level === "error" ? " error" : "");
-        el.setAttribute("role", "status");
-        el.textContent = text;
-        box.appendChild(el);
-        setTimeout(function () { el.style.opacity = "0"; setTimeout(function () { el.remove(); }, 300); }, 4500);
-      };
-      document.querySelectorAll("template.flash-toast").forEach(function (t) { say(t.content.textContent.trim(), t.dataset.level); });
-      document.addEventListener("submit", function (ev) {
-        var form = ev.target.closest("form.card-star");
-        if (!form || !window.fetch) return;
-        ev.preventDefault();
-        var button = form.querySelector("button");
-        var body = new URLSearchParams(new FormData(form));
-        body.set("in_list", button.value);
-        button.disabled = true;
-        fetch(form.action, { method: "POST", body: body, headers: { "X-Requested-With": "fetch" } })
-          .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
-          .then(function (data) {
-            // The same episode can be on several rows: update every copy.
-            document.querySelectorAll('.card-star button[data-episode="' + button.dataset.episode + '"]').forEach(function (b) {
-              var label = data.in_list ? "Remove from My List" : "Save to My List";
-              b.value = data.in_list ? "0" : "1";
-              b.textContent = data.in_list ? "★" : "☆";
-              b.classList.toggle("on", data.in_list);
-              b.setAttribute("aria-pressed", data.in_list ? "true" : "false");
-              b.title = label;
-              b.setAttribute("aria-label", label);
-            });
-            say(data.message, data.level);
-          })
-          .catch(function () {  // fall back to a normal post (which reloads the page)
-            var input = document.createElement("input");
-            input.type = "hidden"; input.name = "in_list"; input.value = button.value;
-            form.appendChild(input);
-            form.submit();
-          })
-          .then(function () { button.disabled = false; });
-      });
-
-      // "Open with…": thumbnails of matched episodes ask whether to watch the video or listen in
-      // Pocket Casts. Modifier-clicks (open in new tab etc.) skip the sheet.
-      var sheet = document.getElementById("open-with");
-      if (!sheet || typeof sheet.showModal !== "function") return;
-      var video = document.getElementById("open-with-video");
-      var pc = document.getElementById("open-with-pc");
-      var position = document.getElementById("open-with-position");
-      var info = document.getElementById("open-with-info");
-      var setLink = function (link, desktopUrl, iosUrl) {
-        link.href = ios ? (iosUrl || desktopUrl) : desktopUrl;
-        if (ios) link.removeAttribute("target"); else link.target = "_blank";
-      };
-      document.addEventListener("click", function (ev) {
-        var a = ev.target.closest("a[data-choose]");
-        if (!a || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-        ev.preventDefault();
-        var d = a.dataset;
-        document.getElementById("open-with-title").textContent = d.title;
-        position.textContent = d.positionLabel || (d.position ? "Resume at " + d.position : "From the start");
-        setLink(video, d.videoUrl, d.videoDirect);
-        video.textContent = "▶ Watch on " + d.videoLabel;
-        setLink(pc, d.pcUrl, d.pcDirect);
-        pc.textContent = "🎧 Listen in Pocket Casts";
-        info.hidden = !d.info;  // not shown on the episode's own page
-        if (d.info) info.href = d.info;
-        sheet.showModal();
-      });
-      [video, pc].forEach(function (link) {
-        link.addEventListener("click", function () { setTimeout(function () { sheet.close(); }, 50); });
-      });
-      document.getElementById("open-with-cancel").addEventListener("click", function () { sheet.close(); });
-      sheet.addEventListener("click", function (ev) { if (ev.target === sheet) sheet.close(); });  // backdrop
-    })();
-  </script>
+{% block scripts %}{% endblock %}
 </body>
 </html>

@@ -115,7 +115,7 @@ def test_library_and_show_page(app, authed):
     show = authed.get("/library/1/pc-podcast-bb").get_data(as_text=True)
     assert "Hidden Cache - Try Not to Peep" in show
     assert "/art/patreon:171048709" in show            # episode thumbnail
-    assert "▶ Continue" in show and "20:00" in show    # Pocket Casts is ahead (1200 s)
+    assert ">Continue <span" in show and "20:00" in show    # Pocket Casts is ahead (1200 s)
     assert 'class="played"' in show                     # Pierre's Dad: played
     assert 'class="corner"' in show                     # audio post: not started
 
@@ -158,8 +158,9 @@ def test_matched_thumbnails_offer_open_with(app, authed):
 def test_home_shelves(app, authed):
     setup_library(app, authed)
     home = authed.get("/").get_data(as_text=True)
-    assert "Continue watching" in home and "Recently added" in home
-    assert "20:00 of 47:17 · Button Boys" in home
+    assert "How long have you got?" in home and "Recently watched" in home
+    assert "28 min left</span> · Button Boys" in home       # 27:17 to go, rounded up
+    assert "Button Boys · 20:00 of 47:17" in home
 
 
 def test_art_route_validates_keys_and_serves_cache(app, authed, monkeypatch):

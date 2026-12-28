@@ -4,6 +4,8 @@ API tokens and Webhooks cards in Settings. Thin: answers are built in feeds.py a
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import hmac
 import re
 import subprocess
@@ -83,7 +85,12 @@ def feed(name: str):
                 return du_api.ApiCore.error("bad_request", f"{arg} must be a time like 2026-11-05T19:00:00Z.", 400)
         since = du_api.iso(du_api.parse_iso(request.args["since"])) if request.args.get("since") else None
         cursor = du_api.iso(du_api.parse_iso(request.args["cursor"])) if request.args.get("cursor") else None
-    body = feeds.feed(get_db(), name, _base(), limit, since, cursor)
+    minutes = None
+    if name == "next" and request.args.get("minutes"):
+        minutes = request.args.get("minutes", type=int)
+        if minutes is None or minutes < 1:
+            return du_api.ApiCore.error("bad_request", "minutes must be a whole number above 0.", 400)
+    body = feeds.feed(get_db(), name, _base(), limit, since, cursor, minutes)
     return du_api.cached(jsonify(body), body["refresh_s"])
 
 
@@ -196,6 +203,19 @@ def _with_token(path: str, **params) -> str:
     if request.args.get("token"):
         q["token"] = request.args["token"]
     return path + ("?" + urlencode(q) if q else "")
+
+
+@screens.after_request
+def display_policy(resp):
+    """Displays go on other machines' screens, so they may be framed, and Design Uniformity's page shell has one
+    inline script, allowed by its hash. Everything else is the app's own policy (du_web.py)."""
+    if resp.mimetype == "text/html":
+        scripts = re.findall(r"<script>(.*?)</script>", resp.get_data(as_text=True), re.S)
+        hashes = "".join(f" 'sha256-{base64.b64encode(hashlib.sha256(s.encode()).digest()).decode()}'" for s in scripts)
+        resp.headers["Content-Security-Policy"] = (
+            f"default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'{hashes}; "
+            "form-action 'none'; base-uri 'self'; frame-ancestors *")
+    return resp
 
 
 @screens.route("/continue-watching")
@@ -329,6 +349,8 @@ def install(app: Flask) -> None:
         params = {"limit": "int (default 20, at most 100)"}
         if f.timed:
             params.update(since="ISO time", cursor="from next_cursor")
+        if f.name == "next":
+            params.update(minutes="int: only what can be finished in that long")
         core.add_feed(f.name, f.title, f.refresh_s, params)
     for a in actions.ACTIONS.values():
         core.add_action(a.name, a.title, a.body, limit=a.limit)

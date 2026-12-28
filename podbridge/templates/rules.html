@@ -1,48 +1,52 @@
 {% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_header %}
 {% block title %}Hide rules{% endblock %}
 {% block content %}
-<p><a href="{{ url_for('main.sources') }}">← Sources</a></p>
-<h1>Hide rules · {{ source.label }}</h1>
-<p class="muted">Episodes from this source that match a rule are hidden automatically after every refresh and sync.
-  Unhide one by hand and the rules leave it alone. Deleting a rule unhides what it hid.</p>
-
-<section class="card table-card">
+<p class="crumbs small muted"><a href="{{ url_for('main.sources') }}">{{ icon('chevron-left', 'icon-sm') }}Sources</a></p>
+{{ page_header("Hide rules", source.label) }}
+<div class="du-settings">
+<section class="card">
+  <div class="du-card-head"><h2 class="h2">Rules</h2></div>
   {% if rules %}
-  <ul class="rule-list">
+  <ul class="du-rows">
     {% for rule in rules %}
-      <li>
-        <span>{{ rule.describe() }}</span>
-        <span class="muted">hiding {{ counts.get(rule.id, 0) }} episode{{ '' if counts.get(rule.id, 0) == 1 else 's' }}</span>
+      <li class="du-row">
+        <div class="du-row-main">{{ rule.describe() }}
+          <div class="du-row-sub">Hiding {{ counts.get(rule.id, 0) }} episode{{ '' if counts.get(rule.id, 0) == 1 else 's' }}</div></div>
         <form method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <button type="submit" name="delete" value="{{ rule.id }}" class="chip"
+          <button type="submit" name="delete" value="{{ rule.id }}" class="btn btn-ghost btn-sm" data-confirm-yes="Delete"
                   data-confirm="Delete this rule and unhide the episodes it hid?">Delete</button>
         </form>
       </li>
     {% endfor %}
   </ul>
   {% else %}
-    <p class="muted">No rules yet.</p>
+    <p class="next-none muted">No rules yet.</p>
   {% endif %}
 </section>
 
-<section class="card">
-  <h2>Add a rule</h2>
-  <form method="post" class="row">
+<section class="card card-pad stack">
+  <h2 class="h2">Add a rule</h2>
+  <p class="small muted">Episodes that match a rule are hidden after every refresh and sync. Unhide one by hand and the rules
+    leave it alone. Deleting a rule unhides what it hid.</p>
+  <form method="post" class="form-row">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="field">
-      <label for="kind">Hide episodes whose…</label>
-      <select id="kind" name="kind">
+    <div>
+      <label class="label" for="kind">Hide episodes whose…</label>
+      <select id="kind" name="kind" class="input">
         {% for key, label in kinds.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
       </select>
     </div>
-    <div class="field grow">
-      <label for="value">Value</label>
-      <input id="value" name="value" type="text" placeholder="e.g. trailer, 3, or 7" required autocomplete="off">
+    <div>
+      <label class="label" for="value">Value</label>
+      <input id="value" name="value" type="text" class="input" placeholder="e.g. trailer, 3, or 7" required autocomplete="off">
     </div>
-    <button type="submit">Add rule</button>
+    <button type="submit" class="btn btn-primary">Add rule</button>
   </form>
-  <p class="muted">Examples: title contains <code>trailer</code> · shorter than <code>3</code> minutes ·
+  <p class="hint">Title contains <code>trailer</code> · shorter than <code>3</code> minutes ·
     no Pocket Casts match after <code>7</code> days.</p>
 </section>
+</div>
 {% endblock %}

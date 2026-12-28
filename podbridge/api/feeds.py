@@ -34,6 +34,7 @@ class Feed:
 
 
 FEEDS = {f.name: f for f in (
+    Feed("next", "Next", 120, False),
     Feed("continue", "Continue watching", 120, False),
     Feed("new", "New episodes", 600, True),
     Feed("up_next", "Up next", 600, False),
@@ -222,7 +223,7 @@ def status(conn: sqlite3.Connection, store, base: str, busy: bool) -> dict:
 # -- feeds -----------------------------------------------------------------------------------------------
 
 def feed(conn: sqlite3.Connection, name: str, base: str, limit: int = DEFAULT_LIMIT,
-         since: str | None = None, cursor: str | None = None) -> dict:
+         since: str | None = None, cursor: str | None = None, minutes: int | None = None) -> dict:
     spec = FEEDS[name]
     limit = max(1, min(MAX_LIMIT, limit))
     if name == "history":
@@ -231,7 +232,10 @@ def feed(conn: sqlite3.Connection, name: str, base: str, limit: int = DEFAULT_LI
         items = _syncs(conn, base, limit + 1, since, cursor)
     else:
         shows = library.build_shows(conn, _param(conn))
-        if name == "continue":
+        if name == "next":      # Home's list: started, then My List, then the shows followed
+            found = library.fits(library.next_list(shows, my_list.ids(conn)), minutes)
+            items = [_next_item(e, base) for e in found[:limit]]
+        elif name == "continue":
             items = [episode_item(e, base, _touched(e)) for e in library.continue_watching(shows, limit)]
         elif name == "up_next":
             items = [episode_item(e, base, e.get("published_at")) for e in library.up_next(shows, limit)]
@@ -254,6 +258,14 @@ def feed(conn: sqlite3.Connection, name: str, base: str, limit: int = DEFAULT_LI
         next_cursor = items[-1]["at"]
     return {"feed": name, "title": spec.title, "items": items[:limit], "next_cursor": next_cursor,
             "generated_at": now_iso(), "refresh_s": spec.refresh_s}
+
+
+def _next_item(ep: dict, base: str) -> dict:
+    item = episode_item(ep, base, _touched(ep) if ep["why"] == "started" else ep.get("published_at"))
+    item["meta"]["why"] = ep["why"]
+    if ep["left_secs"] is not None:
+        item["meta"]["left_secs"] = round(ep["left_secs"], 1)
+    return item
 
 
 def _window(since: str | None, cursor: str | None, column: str) -> tuple[str, list]:

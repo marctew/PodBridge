@@ -1,33 +1,34 @@
 {% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_header %}
 {% block title %}Matching{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>Matching</h1>
+{% call page_header("Matching", counts.matched ~ " matched, " ~ counts.unmatched ~ " unmatched") %}
   <form method="post" action="{{ url_for('main.refresh_episodes') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit" class="secondary">Refresh</button>
+    <button type="submit" class="btn btn-ghost">{{ icon('refresh', 'icon-sm') }}Refresh</button>
   </form>
-</div>
+{% endcall %}
 
-<nav class="tabs scroll-fade" aria-label="Filter">
+<nav class="du-chips scroll-fade filters" aria-label="Filter">
   {% for f in filters %}
-    <a href="{{ url_for('main.episodes', filter=f) }}" {% if f == current %}aria-current="page"{% endif %}>{{ f.replace('_', ' ') | capitalize }}</a>
+    <a class="du-chip" href="{{ url_for('main.episodes', filter=f) }}" {% if f == current %}aria-current="page"{% endif %}>{{ f.replace('_', ' ') | capitalize }}{% if f == 'unmatched' and counts.unmatched %} <b>{{ counts.unmatched }}</b>{% endif %}</a>
   {% endfor %}
 </nav>
 
 {% set method_labels = {'auto_title': 'Title', 'auto_duration': 'Date + length', 'auto_date': 'Fuzzy', 'manual': 'Manual'} %}
 {% for source in sources %}
   {% set rows = by_source.get(source.id, []) %}
-  <section class="card table-card" id="source-{{ source.id }}">
-    <h2>{{ source.label }}{% if not source.enabled %} <span class="badge badge-unknown">Disabled</span>{% endif %}</h2>
+  <section class="card source-card" id="source-{{ source.id }}">
+    <div class="du-card-head"><h2 class="h2">{{ source.label }}</h2>{% if not source.enabled %}<span class="badge-muted">Disabled</span>{% endif %}</div>
     {% if not source.pocketcasts_podcast_uuid %}
-      <p class="muted">Not linked to a Pocket Casts podcast. <a href="{{ url_for('main.link_source_form', source_id=source.id) }}">Link it</a>.</p>
+      <p class="next-none muted">Not linked to a Pocket Casts podcast. <a href="{{ url_for('main.link_source_form', source_id=source.id) }}">Link it</a>.</p>
     {% endif %}
     {% if rows %}
-    <div class="table-wrap scroll-fade">
-      <table class="stack">
+    <div class="scroll-x scroll-fade">
+      <table class="table card-table">
         <thead>
-          <tr><th>Title</th><th>Published</th><th class="num">Length</th><th>{{ 'YouTube' if source.kind == 'youtube' else 'Patreon' }}</th><th>Pocket Casts</th><th>Match</th></tr>
+          <tr><th>Title</th><th>Published</th><th class="right">Length</th><th>{{ 'YouTube' if source.kind == 'youtube' else 'Patreon' }}</th><th>Pocket Casts</th><th>Match</th></tr>
         </thead>
         <tbody>
         {% for e in rows %}
@@ -35,28 +36,28 @@
             <td class="cell-title">
               {% if e.patreon_url %}<a href="{{ e.patreon_url }}" target="_blank" rel="noopener">{{ e.title }}</a>{% else %}{{ e.title }}{% endif %}
               {% if e.resume_url and e.resume.position_secs > 0 %}
-                <a class="resume" href="{{ url_for('main.go_episode', episode_id=e.id) }}" target="_blank" rel="noopener"
+                <a class="resume small" href="{{ url_for('main.go_episode', episode_id=e.id) }}" target="_blank" rel="noopener"
                    data-direct="{{ e.resume_url }}"
                    title="Opens {{ e.source_name }} at the further of the two positions">Continue on {{ e.source_name }} at {{ e.resume.position_secs | hms }}</a>
               {% endif %}
             </td>
             <td class="nowrap" data-label="Published">{{ e.published_at | localtime(date_only=True) }}</td>
-            <td class="num" data-label="Length">{{ e.duration_secs | hms }}</td>
+            <td class="num right" data-label="Length">{{ e.duration_secs | hms }}</td>
             <td class="nowrap" data-label="{{ 'YouTube' if source.kind == 'youtube' else 'Patreon' }}">
-              {% if e.patreon_is_watched %}<span class="badge badge-ok">Watched</span>
+              {% if e.patreon_is_watched %}<span class="badge-success">Watched</span>
                 {%- if e.patreon_position_secs and e.duration_secs and e.patreon_position_secs < e.duration_secs - 5 %}
                   <span class="muted">at {{ e.patreon_position_secs | hms }}</span>{% endif %}
-              {% elif e.patreon_watch_state == 'is_watching' %}<span class="badge badge-progress">{{ e.patreon_position_secs | hms }}</span>
+              {% elif e.patreon_watch_state == 'is_watching' %}<span class="badge-warning tabular">{{ e.patreon_position_secs | hms }}</span>
               {% else %}<span class="muted">Not started</span>{% endif %}
             </td>
             <td class="nowrap" data-label="Pocket Casts">
               {% if e.match_method == 'none' %}<span class="muted">–</span>
               {% else %}
-                <a class="pc-link" href="{{ e.pc_web_url }}" target="_blank" rel="noopener" data-direct="{{ e.pc_app_url }}"
+                <a href="{{ e.pc_web_url }}" target="_blank" rel="noopener" data-direct="{{ e.pc_app_url }}"
                    title="Open in Pocket Casts">
-                {% if e.pocketcasts_status == 3 %}<span class="badge badge-ok">Played</span>
-                {% elif e.pocketcasts_status == 2 %}<span class="badge badge-progress">{{ e.pocketcasts_position_secs | hms }}</span>
-                {% else %}<span class="muted">Not started</span>{% endif %} ↗</a>
+                {% if e.pocketcasts_status == 3 %}<span class="badge-success">Played</span>
+                {% elif e.pocketcasts_status == 2 %}<span class="badge-warning tabular">{{ e.pocketcasts_position_secs | hms }}</span>
+                {% else %}<span class="muted">Not started</span>{% endif %}</a>
               {% endif %}
             </td>
             <td class="nowrap" data-label="Match">
@@ -64,7 +65,7 @@
                 <a class="match-link" href="{{ url_for('main.match_episode', episode_id=e.id, next=request.full_path.rstrip('?') ~ '#source-' ~ source.id) }}">
                   {% if e.match_method != 'none' %}{{ method_labels[e.match_method] }}
                   {% elif e.match_locked %}<span class="muted">No match</span>
-                  {% else %}<span class="warn-text">Unmatched</span>{% endif %}
+                  {% else %}<span class="text-warning">Unmatched</span>{% endif %}
                 </a>
               {% endif %}
             </td>
@@ -74,7 +75,7 @@
       </table>
     </div>
     {% else %}
-      <p class="muted">No episodes{% if current != 'all' %} match this filter{% else %} yet. Use “Refresh”{% endif %}.</p>
+      <p class="next-none muted">No episodes{% if current != 'all' %} match this filter{% else %} yet. Press Refresh{% endif %}.</p>
     {% endif %}
   </section>
 {% endfor %}

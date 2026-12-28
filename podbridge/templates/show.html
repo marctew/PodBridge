@@ -1,58 +1,62 @@
 {% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
 {% from "_media.html" import art_img, placeholder, episode_row with context %}
 {% block title %}{{ show.title }}{% endblock %}
 {% block content %}
-<p><a href="{{ url_for('main.library_page') }}">← Library</a></p>
+<p class="crumbs small muted"><a href="{{ url_for('main.library_page') }}">{{ icon('chevron-left', 'icon-sm') }}Library</a></p>
 
 <section class="hero">
-  {% if show.art_key %}<img class="hero-bg" src="{{ url_for('main.art', key=show.art_key) }}" alt="" onerror="this.remove()">{% endif %}
+  {{ art_img(show.art_key, cls="hero-bg") }}
   <div class="hero-inner">
     <div class="poster large">{{ placeholder(show.title) }}{{ art_img(show.art_key) }}</div>
     <div class="hero-text">
-      <p class="eyebrow">{{ 'YouTube' if show.kind == 'youtube' else 'Patreon' }} · {{ show.source_label }}</p>
-      <h1>{{ show.title }}</h1>
+      <p class="eyebrow">{{ 'YouTube' if show.kind == 'youtube' else 'Patreon' }} · {{ show.source_label.removeprefix('YouTube: ') }}</p>
+      <h1 class="h1">{{ show.title }}</h1>
       <p class="muted">{{ show.episodes | length }} episodes · {{ show.in_progress }} in progress · {{ show.unwatched }} not started</p>
       {% if up_next %}
-        <a class="button" href="{{ url_for('main.go_episode', episode_id=up_next.id) }}" target="_blank" rel="noopener"
-           data-direct="{{ up_next.resume_url }}">
-          ▶ Continue <span class="hide-mobile">“{{ up_next.title | truncate(48) }}”</span> at {{ up_next.resume.position_secs | hms }}</a>
+        <a class="btn btn-primary" href="{{ url_for('main.go_episode', episode_id=up_next.id) }}" target="_blank" rel="noopener"
+           data-direct="{{ up_next.resume_url }}">{{ icon('play', 'icon-sm') }}<span>Continue <span class="wide-only">“{{ up_next.title | truncate(48) }}”</span> at {{ up_next.resume.position_secs | hms }}</span></a>
       {% endif %}
     </div>
   </div>
 </section>
 
 {% if batch %}
-<div class="catchup card">
+<div class="du-needs du-needs-quiet">{{ icon('check-circle', 'icon') }}
+  <div class="du-needs-text">
   {% if batch.status in ('pending', 'running') %}
-    <span>Marking {{ batch.label }} as played… <strong>{{ batch.processed }} / {{ batch.total }}</strong>.
-      <a href="{{ request.full_path.rstrip('?') }}">Refresh</a> to see progress.</span>
+    Marking {{ batch.label }} as played… {{ batch.processed }} of {{ batch.total }}.
   {% elif batch.status == 'undoing' %}
-    <span>Undoing catch-up… {{ batch.processed }} left. <a href="{{ request.full_path.rstrip('?') }}">Refresh</a></span>
+    Undoing catch-up… {{ batch.processed }} left.
+  {% elif batch.status == 'failed' %}
+    <span class="text-warning">Catch-up stopped: {{ batch.error }}.</span>
   {% else %}
-    <span>{% if batch.status == 'failed' %}<span class="warn-text">Catch-up stopped: {{ batch.error }}.</span>
-      {% else %}Marked {{ batch.label }} as played ({{ batch.processed }} episode{{ '' if batch.processed == 1 else 's' }}).{% endif %}</span>
-    {% if batch.processed %}
-    <form method="post" action="{{ url_for('main.undo_catch_up', batch_id=batch.id) }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit" class="chip">↶ Undo</button>
-    </form>
-    {% endif %}
+    Marked {{ batch.label }} as played ({{ batch.processed }} episode{{ '' if batch.processed == 1 else 's' }}).
+  {% endif %}
+  </div>
+  {% if batch.status in ('pending', 'running', 'undoing') %}
+  <a class="btn btn-ghost btn-sm" href="{{ request.full_path.rstrip('?') }}">{{ icon('refresh', 'icon-sm') }}Refresh</a>
+  {% elif batch.processed %}
+  <form method="post" action="{{ url_for('main.undo_catch_up', batch_id=batch.id) }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn btn-ghost btn-sm">{{ icon('undo', 'icon-sm') }}Undo</button>
+  </form>
   {% endif %}
 </div>
 {% endif %}
 
-<div class="tabs-row">
-  <nav class="tabs scroll-fade" aria-label="Filter">
+<div class="filters">
+  <nav class="du-chips scroll-fade" aria-label="Filter">
     {% for f in filters %}
-      <a href="{{ url_for('main.show_page', source_id=show.source_id, slug=show.slug, filter=f) }}"
-         {% if f == current %}aria-current="page"{% endif %}>{{ f.replace('_', ' ') | capitalize }}{% if f == 'hidden' and show.hidden_episodes %} ({{ show.hidden_episodes | length }}){% endif %}</a>
+      <a class="du-chip" href="{{ url_for('main.show_page', source_id=show.source_id, slug=show.slug, filter=f) }}"
+         {% if f == current %}aria-current="page"{% endif %}>{{ f.replace('_', ' ') | capitalize }}{% if f == 'hidden' and show.hidden_episodes %} <b>{{ show.hidden_episodes | length }}</b>{% endif %}</a>
     {% endfor %}
   </nav>
   {% if unmatched and current != 'hidden' %}
   <form method="post" action="{{ url_for('main.hide_unmatched', source_id=show.source_id, slug=show.slug) }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <button type="submit" class="chip" data-confirm="Hide the {{ unmatched }} episode{{ '' if unmatched == 1 else 's' }} in this show with no Pocket Casts match?">
-      Hide {{ unmatched }} unmatched</button>
+    <button type="submit" class="btn btn-ghost btn-sm" data-confirm-yes="Hide {{ unmatched }}"
+            data-confirm="Hide the {{ unmatched }} episode{{ '' if unmatched == 1 else 's' }} in this show with no Pocket Casts match?">Hide {{ unmatched }} unmatched</button>
   </form>
   {% endif %}
 </div>

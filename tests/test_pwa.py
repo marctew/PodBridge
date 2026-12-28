@@ -67,7 +67,7 @@ def test_head_tags_on_the_app_and_the_login_page(client, authed):
     pages = [home.get_data(as_text=True)]
     authed.post("/logout", data={"csrf_token": csrf_from(home)})
     pages.append(client.get("/login").get_data(as_text=True))
-    assert "Log in" in pages[1]
+    assert "Sign in" in pages[1]
     for html in pages:
         assert 'rel="apple-touch-icon" href="/static/apple-touch-icon.png?v=' in html
         assert '<meta name="apple-mobile-web-app-title" content="PodBridge">' in html

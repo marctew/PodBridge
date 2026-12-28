@@ -1,150 +1,154 @@
 {% extends "base.html" %}
 {% from "_status.html" import status_badge %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_header %}
 {% block title %}Settings{% endblock %}
 
 {% block content %}
 {% macro secret_field(key, label, type="password", autocomplete="off", hint=None) %}
   <div class="field">
-    <label for="{{ key }}">{{ label }}</label>
-    <input id="{{ key }}" name="{{ key }}" type="{{ type }}" autocomplete="{{ autocomplete }}"
+    <label class="label" for="{{ key }}">{{ label }}</label>
+    <input id="{{ key }}" name="{{ key }}" type="{{ type }}" class="input" autocomplete="{{ autocomplete }}"
            placeholder="{{ 'Set: leave blank to keep' if secrets_state[key] else 'Not set' }}">
-    <div class="field-meta">
+    <div class="field-meta small muted">
       {% if secrets_state[key] %}
-        <span class="muted">Set {{ secrets_state[key] | localtime }}</span>
-        <label class="inline"><input type="checkbox" name="clear_{{ key }}" value="1"> Clear</label>
+        <span>Set {{ secrets_state[key] | localtime }}</span>
+        <label class="check"><input type="checkbox" name="clear_{{ key }}" value="1"> Clear</label>
       {% endif %}
-      {% if hint %}<span class="muted">{{ hint }}</span>{% endif %}
+      {% if hint %}<span>{{ hint }}</span>{% endif %}
     </div>
   </div>
 {% endmacro %}
 
-<h1>Settings</h1>
-<form method="post" class="stack">
+{{ page_header("Settings") }}
+<div class="du-settings">
+<form method="post" class="du-settings">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-  <section class="card" id="patreon">
-    <h2>Patreon {{ status_badge(patreon) }}</h2>
+  <section class="card card-pad stack" id="patreon">
+    <div class="row-between"><h2 class="h2">Patreon</h2><span>{{ status_badge(patreon) }}</span></div>
     {{ secret_field("patreon_session_id", "session_id cookie",
                     hint="From patreon.com: DevTools → Application → Cookies → session_id. Pasting “session_id=…” is fine.") }}
-    <button type="submit" name="action" value="test_patreon" class="secondary">Save &amp; test</button>
+    <button type="submit" name="action" value="test_patreon" class="btn btn-ghost">Save &amp; test</button>
   </section>
 
-  <section class="card" id="pocketcasts">
-    <h2>Pocket Casts {{ status_badge(pocketcasts) }}</h2>
+  <section class="card card-pad stack" id="pocketcasts">
+    <div class="row-between"><h2 class="h2">Pocket Casts</h2><span>{{ status_badge(pocketcasts) }}</span></div>
     {{ secret_field("pocketcasts_email", "Email", type="email") }}
     {{ secret_field("pocketcasts_password", "Password", autocomplete="new-password") }}
-    <button type="submit" name="action" value="test_pocketcasts" class="secondary">Save &amp; test</button>
+    <button type="submit" name="action" value="test_pocketcasts" class="btn btn-ghost">Save &amp; test</button>
   </section>
 
-  <section class="card" id="youtube">
-    <h2>YouTube {{ status_badge(youtube) }}</h2>
+  <section class="card card-pad stack" id="youtube">
+    <div class="row-between"><h2 class="h2">YouTube</h2><span>{{ status_badge(youtube) }}</span></div>
     <div class="field">
-      <label for="youtube_cookies">cookies.txt</label>
-      <textarea id="youtube_cookies" name="youtube_cookies" rows="4" autocomplete="off" spellcheck="false"
+      <label class="label" for="youtube_cookies">cookies.txt</label>
+      <textarea class="input mono" id="youtube_cookies" name="youtube_cookies" rows="4" autocomplete="off" spellcheck="false"
                 placeholder="{{ 'Set: leave blank to keep' if secrets_state['youtube_cookies'] else 'Paste the contents of a cookies.txt export for youtube.com' }}"></textarea>
-      <div class="field-meta">
+      <div class="field-meta small muted">
         {% if secrets_state['youtube_cookies'] %}
-          <span class="muted">Set {{ secrets_state['youtube_cookies'] | localtime }}</span>
-          <label class="inline"><input type="checkbox" name="clear_youtube_cookies" value="1"> Clear</label>
+          <span>Set {{ secrets_state['youtube_cookies'] | localtime }}</span>
+          <label class="check"><input type="checkbox" name="clear_youtube_cookies" value="1"> Clear</label>
         {% endif %}
-        <span class="muted">Only needed for YouTube channel sources. Export from a <strong>Firefox</strong> private window
+        <span>Only needed for YouTube channel sources. Export from a <strong>Firefox</strong> private window
           (Chrome on Windows binds Google sessions to the PC, so its exported cookies stop working elsewhere),
           then close the window without signing out. Don't use the same login anywhere else; PodBridge saves
           the cookies YouTube refreshes.</span>
       </div>
-      <div class="field-meta">
+      <div class="field-meta small muted">
         {% if youtube_login %}
           {% if youtube_login.expired %}
-            <span class="flash-inline bad">Last login lasted {{ youtube_login.span }}
+            <span class="text-danger">Last login lasted {{ youtube_login.span }}
               (pasted {{ youtube_login.started | localtime }}, stopped {{ youtube_login.expired | localtime }}).</span>
           {% else %}
-            <span class="muted">Current login pasted {{ youtube_login.started | localtime }}, working for {{ youtube_login.span }}.</span>
+            <span>Current login pasted {{ youtube_login.started | localtime }}, working for {{ youtube_login.span }}.</span>
           {% endif %}
         {% endif %}
       </div>
     </div>
-    <button type="submit" name="action" value="test_youtube" class="secondary">Save &amp; test</button>
+    <button type="submit" name="action" value="test_youtube" class="btn btn-ghost">Save &amp; test</button>
   </section>
 
-  <section class="card">
-    <h2>Sync</h2>
+  <section class="card card-pad stack" id="sync">
+    <h2 class="h2">Sync</h2>
     <div class="field">
-      <label for="sync_interval_minutes">Interval (minutes)</label>
-      <input id="sync_interval_minutes" name="sync_interval_minutes" type="number"
+      <label class="label" for="sync_interval_minutes">Interval (minutes)</label>
+      <input id="sync_interval_minutes" name="sync_interval_minutes" type="number" class="input"
              min="{{ min_interval }}" max="{{ max_interval }}" value="{{ interval }}" required>
     </div>
-    <label class="inline">
+    <label class="check">
       <input type="checkbox" name="dry_run" value="1" {% if dry_run %}checked{% endif %}>
       Dry run: log what would change, don't write to Pocket Casts
     </label>
   </section>
 
-  <section class="card">
-    <h2>Resume links</h2>
+  <section class="card card-pad stack">
+    <h2 class="h2">Resume links</h2>
     <div class="field">
-      <label for="patreon_timestamp_param">Patreon timestamp parameter</label>
-      <input id="patreon_timestamp_param" name="patreon_timestamp_param" type="text" value="{{ timestamp_param }}"
+      <label class="label" for="patreon_timestamp_param">Patreon timestamp parameter</label>
+      <input id="patreon_timestamp_param" name="patreon_timestamp_param" type="text" class="input" value="{{ timestamp_param }}"
              autocomplete="off" spellcheck="false">
-      <div class="field-meta"><span class="muted">“Continue on Patreon” links add <code>?{{ timestamp_param }}=&lt;seconds&gt;</code> to the post URL.</span></div>
+      <div class="field-meta small muted"><span>“Continue on Patreon” links add <code>?{{ timestamp_param }}=&lt;seconds&gt;</code> to the post URL.</span></div>
     </div>
   </section>
 
   <p class="muted">Credentials are encrypted at rest and never shown again.</p>
-  <button type="submit">Save</button>
+  <button type="submit" class="btn btn-primary">Save</button>
 </form>
 
-<section class="card backup-card" id="backup">
-  <h2>Backup &amp; restore</h2>
+<section class="card card-pad stack" id="backup">
+  <h2 class="h2">Backup &amp; restore</h2>
   <p class="muted">A backup holds your sources, matches, progress, history and settings. Credentials stay encrypted
     with your <code>ENCRYPTION_KEY</code>, so keep a copy of that key (from <code>/etc/podbridge.env</code>) somewhere safe too.
     Artwork isn't included; it's downloaded again as needed.</p>
-  <p><a class="button secondary-button" href="{{ url_for('main.download_backup') }}">⬇ Download backup</a></p>
-  <form method="post" action="{{ url_for('main.restore_backup') }}" enctype="multipart/form-data" class="restore-form">
+  <a class="btn btn-ghost" href="{{ url_for('main.download_backup') }}">{{ icon("download", "icon-sm") }}Download backup</a>
+  <form method="post" action="{{ url_for('main.restore_backup') }}" enctype="multipart/form-data" class="stack restore-form">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <div class="field">
-      <label for="backup-file">Restore from a backup</label>
+      <label class="label" for="backup-file">Restore from a backup</label>
       <input id="backup-file" name="backup" type="file" accept=".db,application/vnd.sqlite3,application/x-sqlite3">
     </div>
-    <label class="inline"><input type="checkbox" name="without_credentials" value="1">
+    <label class="check"><input type="checkbox" name="without_credentials" value="1">
       Restore without credentials (if the backup was made with a different <code>ENCRYPTION_KEY</code>)</label>
-    <p><button type="submit" class="secondary"
-               data-confirm="Replace everything in PodBridge with this backup? Download a backup of the current state first if you might want it.">
-      Restore</button></p>
+    <button type="submit" class="btn btn-ghost"
+               data-confirm-yes="Restore" data-confirm="Replace everything in PodBridge with this backup? Download a backup of the current state first if you might want it.">
+      Restore</button>
   </form>
 </section>
 
-<section class="card" id="password">
-  <h2>Password</h2>
+<section class="card card-pad stack" id="password">
+  <h2 class="h2">Password</h2>
   <p class="muted">The password for PodBridge's pages. Changing it signs out every other device.</p>
   <form method="post" action="{{ url_for('auth.change_password') }}" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="text" name="username" value="PodBridge" autocomplete="username" hidden>
     <div class="field">
-      <label for="pw-current">Current password</label>
-      <input id="pw-current" name="current" type="password" autocomplete="current-password" required>
+      <label class="label" for="pw-current">Current password</label>
+      <input id="pw-current" name="current" type="password" class="input" autocomplete="current-password" required>
     </div>
     <div class="field">
-      <label for="pw-new">New password</label>
-      <input id="pw-new" name="new" type="password" autocomplete="new-password" minlength="{{ min_password_length }}" required>
-      <div class="field-meta"><span class="muted">At least {{ min_password_length }} characters.</span></div>
+      <label class="label" for="pw-new">New password</label>
+      <input id="pw-new" name="new" type="password" class="input" autocomplete="new-password" minlength="{{ min_password_length }}" required>
+      <div class="field-meta small muted"><span>At least {{ min_password_length }} characters.</span></div>
     </div>
     <div class="field">
-      <label for="pw-confirm">New password again</label>
-      <input id="pw-confirm" name="confirm" type="password" autocomplete="new-password" minlength="{{ min_password_length }}" required>
+      <label class="label" for="pw-confirm">New password again</label>
+      <input id="pw-confirm" name="confirm" type="password" class="input" autocomplete="new-password" minlength="{{ min_password_length }}" required>
     </div>
-    <p><button type="submit" class="secondary">Change password</button></p>
+    <button type="submit" class="btn btn-ghost">Change password</button>
   </form>
 </section>
 
-<div class="design-settings">{% include "partials/sso_card.html" %}</div>
+{% include "partials/sso_card.html" %}
 
 {% if api_urls is defined %}
-<div class="design-settings">{% include "partials/api_tokens_card.html" %}</div>
-<div class="design-settings">{% include "partials/webhooks_card.html" %}</div>
+{% include "partials/api_tokens_card.html" %}
+{% include "partials/webhooks_card.html" %}
 {% endif %}
 
 {% if design_status is defined %}
-<div class="design-settings">{% include "partials/design_card.html" %}</div>
+{% include "partials/design_card.html" %}
 <script src="{{ url_for('static', filename='design/design-card.js') }}" defer></script>
 {% endif %}
+</div>
 {% endblock %}

@@ -1,30 +1,28 @@
 {% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_header, empty_state %}
 {% block title %}History{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>History</h1>
-  <a class="muted" href="{{ url_for('main.stats_page') }}">Stats →</a>
-</div>
-<p class="muted">What you watched or listened to, and how far you got. Recorded whenever PodBridge notices progress move.</p>
-{% if days %}
-  {% for day, entries in days.items() %}
-    <section class="history-day">
-      <h2 class="section-title">{{ day }}</h2>
-      <ul class="history-list">
-        {% for h in entries %}
-          <li>
-            <span class="history-time">{{ h.time }}</span>
-            <span class="history-side side-{{ h.side }}">
-              {{ {'patreon': 'Watched on Patreon', 'youtube': 'Watched on YouTube', 'pocketcasts': 'Listened in Pocket Casts'}[h.side] }}
-            </span>
-            <a class="history-title" href="{{ url_for('main.episode_page', episode_id=h.episode_id) }}">{{ h.title }}</a>
-            <span class="muted">{% if h.played %}finished{% elif h.position_secs %}to {{ h.position_secs | hms }}{% else %}started{% endif %}</span>
-          </li>
-        {% endfor %}
-      </ul>
-    </section>
-  {% endfor %}
+{% call page_header("History", "What you watched or listened to, and how far you got") %}<a class="btn btn-ghost" href="{{ url_for('main.stats_page') }}">{{ icon('chart', 'icon-sm') }}Stats</a>{% endcall %}
+{% set sides = {'patreon': ('film', 'accent', 'Watched on Patreon'), 'youtube': ('tv', 'info', 'Watched on YouTube'),
+                'pocketcasts': ('headphones', 'success', 'Listened in Pocket Casts')} %}
+{% for day, entries in days.items() %}
+<section class="history-day">
+  <h2 class="h2 section-title">{{ day }}</h2>
+  <ul class="du-rows card">
+    {% for h in entries %}{% set glyph, tone, said = sides[h.side] %}
+    <li class="du-row">
+      <span class="du-row-lead tone-{{ tone }}">{{ icon(glyph, 'icon-sm') }}</span>
+      <div class="du-row-main">
+        <a class="next-title" href="{{ url_for('main.episode_page', episode_id=h.episode_id) }}">{{ h.title }}</a>
+        <div class="du-row-sub">{{ said }} · {% if h.played %}finished{% elif h.position_secs %}to {{ h.position_secs | hms }}{% else %}started{% endif %}</div>
+      </div>
+      <span class="du-row-end small muted tabular">{{ h.time }}</span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
 {% else %}
-  <p class="muted">Nothing yet. History fills in as you watch and listen.</p>
-{% endif %}
+{{ empty_state("Nothing yet", "History fills in as you watch and listen.", "history") }}
+{% endfor %}
 {% endblock %}

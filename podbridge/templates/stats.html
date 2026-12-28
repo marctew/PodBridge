@@ -1,31 +1,26 @@
 {% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_header, empty_state, stat_tile %}
 {% block title %}Stats{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>Stats</h1>
-  <a class="muted" href="{{ url_for('main.history_page') }}">History →</a>
-</div>
+{% call page_header("Stats") %}<a class="btn btn-ghost" href="{{ url_for('main.history_page') }}">{{ icon('history', 'icon-sm') }}History</a>{% endcall %}
 
 {% if not s.has_data %}
-  <p class="muted">No listening recorded yet. Stats build up from your history as you watch and listen.</p>
+  {{ empty_state("No listening recorded yet", "Stats build up from your history as you watch and listen.", "chart") }}
 {% else %}
-<div class="viz-root">
+<div class="viz-root stack-lg">
 
-  <div class="stat-tiles">
-    <div class="stat-tile"><span class="stat-label">This week</span><span class="stat-value">{{ s.this_week | hm }}</span></div>
-    <div class="stat-tile"><span class="stat-label">Last 30 days</span><span class="stat-value">{{ s.last_30 | hm }}</span></div>
-    <div class="stat-tile"><span class="stat-label">Finished, last 30 days</span>
-      <span class="stat-value">{{ s.finished_30 }}</span>
-      <span class="stat-sub">{{ s.finished_all }} all time{% if s.completion is not none %} · {{ '%d' | format(s.completion * 100) }}% of started{% endif %}</span></div>
-    <div class="stat-tile"><span class="stat-label">Streak</span>
-      <span class="stat-value">{{ s.current_streak }} day{{ '' if s.current_streak == 1 else 's' }}</span>
-      <span class="stat-sub">longest {{ s.longest_streak }}</span></div>
+  <div class="grid-tiles">
+    {{ stat_tile("This week", s.this_week | hm, glyph="clock") }}
+    {{ stat_tile("Last 30 days", s.last_30 | hm, glyph="calendar", tone="info") }}
+    {{ stat_tile("Finished, 30 days", s.finished_30, s.finished_all ~ " all time" ~ ((" · " ~ ("%d" | format(s.completion * 100)) ~ "% of started") if s.completion is not none else ""), "check-circle", "success") }}
+    {{ stat_tile("Streak", s.current_streak ~ (" day" if s.current_streak == 1 else " days"), "Longest " ~ s.longest_streak, "bolt", "warning") }}
   </div>
 
-  <section class="card chart-card">
-    <div class="chart-head">
-      <h2>Time per week</h2>
-      <ul class="legend" aria-label="Legend">
+  <section class="card card-pad">
+    <div class="row-between">
+      <h2 class="h2">Time per week</h2>
+      <ul class="row small muted legend" aria-label="Legend">
         {% for side in sides %}<li><span class="key key-{{ side }}"></span>{{ side_labels[side] }}</li>{% endfor %}
       </ul>
     </div>
@@ -49,73 +44,47 @@
         {% endfor %}
       </div>
     </div>
-    <div class="chart-tip" role="status" aria-live="polite"></div>
+    <div class="chart-tip" role="status" aria-live="polite">Hover or tap a week for its hours.</div>
     <details class="table-view">
-      <summary>Show as a table</summary>
-      <table>
-        <thead><tr><th>Week of</th>{% for side in sides %}<th class="num">{{ side_labels[side] }}</th>{% endfor %}<th class="num">Total</th></tr></thead>
+      <summary class="small muted">Show as a table</summary>
+      <div class="scroll-x"><table class="table">
+        <thead><tr><th>Week of</th>{% for side in sides %}<th class="right">{{ side_labels[side] }}</th>{% endfor %}<th class="right">Total</th></tr></thead>
         <tbody>
           {% for w in s.weekly | reverse %}
-          <tr><td>{{ w.label }}</td>{% for side in sides %}<td class="num">{{ w.by_side[side] | hm }}</td>{% endfor %}<td class="num">{{ w.total | hm }}</td></tr>
+          <tr><td>{{ w.label }}</td>{% for side in sides %}<td class="num right">{{ w.by_side[side] | hm }}</td>{% endfor %}<td class="num right">{{ w.total | hm }}</td></tr>
           {% endfor %}
         </tbody>
-      </table>
+      </table></div>
     </details>
   </section>
 
-  <div class="grid stats-grid">
-    <section class="card">
-      <h2>By app, last 30 days</h2>
+  <div class="du-cols-2">
+    <section class="card card-pad">
+      <h2 class="h2">By app, last 30 days</h2>
       {% if s.split_30_total %}
-      <ul class="split-list">
-        {% for side in sides %}
-          {% set secs = s.split_30[side] %}
-          <li>
-            <span class="split-name"><span class="key key-{{ side }}"></span>{{ side_labels[side] }}</span>
-            <span class="split-bar"><span class="bar-fill fill-{{ side }}" style="width: {{ '%.1f' | format(secs / s.split_30_total * 100) }}%"></span></span>
-            <span class="split-value">{{ secs | hm }} · {{ '%d' | format(secs / s.split_30_total * 100) }}%</span>
-          </li>
-        {% endfor %}
-      </ul>
+      {% for side in sides %}{% set pct = s.split_30[side] / s.split_30_total * 100 %}
+      <div class="du-bar"><span class="split-name"><span class="key key-{{ side }}"></span>{{ side_labels[side] }}</span>
+        <span class="du-bar-track"><i class="fill-{{ side }}" style="width: {{ '%.1f' | format(pct) }}%"></i></span>
+        <span class="tabular">{{ s.split_30[side] | hm }} · {{ '%d' | format(pct) }}%</span></div>
+      {% endfor %}
       {% else %}<p class="muted">Nothing in the last 30 days.</p>{% endif %}
     </section>
 
-    <section class="card">
-      <h2>By show, last 30 days</h2>
+    <section class="card card-pad">
+      <h2 class="h2">By show, last 30 days</h2>
       {% if s.shows %}
-      <ul class="split-list">
-        {% for row in s.shows %}
-          <li>
-            <span class="split-name" title="{{ row.title }}">{{ row.title }}</span>
-            <span class="split-bar"><span class="bar-fill fill-single"
-                  style="width: {{ '%.1f' | format((row.secs_30 / s.show_max * 100) if s.show_max else 0) }}%"></span></span>
-            <span class="split-value">{{ row.secs_30 | hm }}<span class="muted"> · {{ row.finished }} finished</span></span>
-          </li>
-        {% endfor %}
-      </ul>
+      {% for row in s.shows %}
+      <div class="du-bar"><span class="split-name" title="{{ row.title }}"><span>{{ row.title }}</span></span>
+        <span class="du-bar-track"><i style="width: {{ '%.1f' | format((row.secs_30 / s.show_max * 100) if s.show_max else 0) }}%"></i></span>
+        <span class="tabular">{{ row.secs_30 | hm }} <span class="muted">· {{ row.finished }} finished</span></span></div>
+      {% endfor %}
       {% else %}<p class="muted">Nothing yet.</p>{% endif %}
     </section>
   </div>
 
-  <p class="muted">Counted from how far each episode's furthest position moved, whichever app moved it; rewatching
+  <p class="small muted">Counted from how far each episode's furthest position moved, whichever app moved it; rewatching
     doesn't add time, and PodBridge's own syncing never counts.{% if s.first_day %} Records start {{ s.first_day.strftime('%d %b %Y') }}.{% endif %}</p>
 </div>
 
-<script>
-  // Hover/focus tooltip for the weekly columns.
-  (function () {
-    var tip = document.querySelector(".chart-tip");
-    var plot = document.querySelector(".col-chart");
-    if (!tip || !plot) return;
-    function show(col) { tip.textContent = col.dataset.tip; tip.classList.add("on"); }
-    function hide() { tip.classList.remove("on"); }
-    plot.querySelectorAll(".col").forEach(function (col) {
-      col.addEventListener("mouseenter", function () { show(col); });
-      col.addEventListener("focus", function () { show(col); });
-      col.addEventListener("mouseleave", hide);
-      col.addEventListener("blur", hide);
-    });
-  })();
-</script>
 {% endif %}
 {% endblock %}

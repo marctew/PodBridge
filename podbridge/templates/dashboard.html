@@ -1,146 +1,76 @@
 {% extends "base.html" %}
-{% from "_status.html" import status_badge %}
-{% from "_media.html" import episode_card %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_header, needs %}
+{% from "_media.html" import episode_card, next_row, progress_label, shelf_open with context %}
 {% block title %}Home{% endblock %}
 {% block content %}
-{% if dry_run %}
-<div class="flash flash-warn">Dry run is on: sync runs will log what they would do without writing to Pocket Casts.</div>
+{{ page_header("Next", "Part-played first, then your list") }}
+
+{% if setup %}
+  {% call needs(setup.title, setup.body) %}<a class="btn btn-primary" href="{{ url_for(setup.endpoint) }}">{{ setup.action }}</a>{% endcall %}
+{% elif dry_run %}
+  {% call needs("Dry run is on", "Syncs only log what they would do: nothing is written to Pocket Casts.", tone="quiet") %}<a class="btn btn-ghost" href="{{ url_for('main.settings') }}#sync">Change</a>{% endcall %}
 {% endif %}
 
-<section class="shelf">
-  <div class="shelf-head">
-    <h2>Continue watching</h2>
-    {% if watching %}<a class="muted" href="{{ url_for('main.go_latest') }}" target="_blank" rel="noopener"
-       title="Bookmark this to jump straight to the latest episode">Latest ↗</a>{% endif %}
+{#- podbridge.js swaps this whole section in place after a chip, Show all or Mark as played. -#}
+<section class="card" id="next" aria-labelledby="next-title">
+  <div class="du-card-head">
+    <h2 class="h2" id="next-title" tabindex="-1">How long have you got?</h2>
+    <span class="small muted" aria-live="polite">{{ next_total }} episode{{ '' if next_total == 1 else 's' }}</span>
   </div>
-  {% if watching %}
-    <div class="shelf-row scroll-fade">
-      {% for e in watching %}
-        {{ episode_card(e, (e.resume.position_secs | hms) ~ ' of ' ~ (e.duration_secs | hms) ~ ' · ' ~ e.show_title) }}
-      {% endfor %}
-    </div>
-  {% else %}
-    <p class="muted">Nothing in progress.</p>
-  {% endif %}
-</section>
-
-{% if my_list %}
-<section class="shelf">
-  <div class="shelf-head">
-    <h2>My List</h2>
-    <a class="muted" href="{{ url_for('main.list_page') }}">Edit list →</a>
-  </div>
-  <div class="shelf-row scroll-fade">
-    {% for e in my_list %}
-      {{ episode_card(e, e.show_title ~ ' · ' ~ ('Played' if e.state == 'played' else ((e.resume.position_secs | hms) ~ ' of ' ~ (e.duration_secs | hms)) if e.state == 'in_progress' else (e.published_at | localtime(date_only=True)))) }}
+  <nav class="du-chips next-chips" aria-label="How long have you got?">
+    <a class="du-chip" href="{{ url_for('main.dashboard') }}" data-redraw="any"{% if not minutes %} aria-current="true"{% endif %}>Any</a>
+    {% for m in choices %}
+    <a class="du-chip" href="{{ url_for('main.dashboard', minutes=m) }}" data-redraw="{{ m }}"{% if minutes == m %} aria-current="true"{% endif %}>{{ '1 hour' if m == 60 else m ~ ' min' }}</a>
     {% endfor %}
+  </nav>
+  {% if next_up %}
+  <ul class="du-rows">
+    {% set back = url_for('main.dashboard', minutes=minutes) %}
+    {% for e in next_up %}{{ next_row(e, back) }}{% endfor %}
+  </ul>
+  {% else %}
+  <p class="next-none muted">
+    {%- if anything %}Nothing here you could finish in {{ '1 hour' if minutes == 60 else minutes ~ ' minutes' }}.
+    {%- else %}Nothing waiting. Episodes you start, save to My List or are up to in a show turn up here.{% endif %}</p>
+  {% endif %}
+  <div class="next-foot row-between">
+    {% if next_total > next_up | length %}
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('main.dashboard', minutes=minutes, all=1) }}" data-redraw="all">Show all {{ next_total }}</a>
+    {% elif show_all %}
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('main.dashboard', minutes=minutes) }}" data-redraw="all">Show fewer</a>
+    {% else %}<span></span>{% endif %}
+    <a class="btn btn-ghost btn-sm" href="{{ url_for('main.list_page') }}">{{ icon('star', 'icon-sm') }}Edit My List</a>
   </div>
 </section>
-{% endif %}
 
 {% if new_week %}
 <section class="shelf">
-  <div class="shelf-head">
-    <h2>New this week</h2>
-  </div>
+  {% call shelf_open("New this week") %}<a href="{{ url_for('main.library_page') }}">Library</a>{% endcall %}
   <div class="shelf-row scroll-fade">
-    {% for e in new_week %}
-      {{ episode_card(e, e.show_title ~ ' · ' ~ (e.published_at | localtime(date_only=True))) }}
-    {% endfor %}
-  </div>
-</section>
-{% endif %}
-
-{% if up_next %}
-<section class="shelf">
-  <div class="shelf-head">
-    <h2>Up next</h2>
-  </div>
-  <div class="shelf-row scroll-fade">
-    {% for e in up_next %}
-      {{ episode_card(e, e.show_title ~ ' · ' ~ (e.published_at | localtime(date_only=True))) }}
-    {% endfor %}
+    {% for e in new_week %}{{ episode_card(e, e.show_title ~ ' · ' ~ (e.published_at | localtime(date_only=True))) }}{% endfor %}
   </div>
 </section>
 {% endif %}
 
 {% if recently_watched %}
 <section class="shelf">
-  <div class="shelf-head">
-    <h2>Recently watched</h2>
-    <span class="shelf-links"><a class="muted" href="{{ url_for('main.history_page') }}">History</a>
-      · <a class="muted" href="{{ url_for('main.stats_page') }}">Stats →</a></span>
-  </div>
+  {% call shelf_open("Recently watched") %}<a href="{{ url_for('main.history_page') }}">History</a><a href="{{ url_for('main.stats_page') }}">Stats</a>{% endcall %}
   <div class="shelf-row scroll-fade">
-    {% for e in recently_watched %}
-      {{ episode_card(e, e.show_title ~ ' · ' ~ ('Played' if e.state == 'played' else ((e.resume.position_secs | hms) ~ ' of ' ~ (e.duration_secs | hms)) if e.resume else '')) }}
-    {% endfor %}
+    {% for e in recently_watched %}{{ episode_card(e, e.show_title ~ ' · ' ~ ('Played' if e.state == 'played' else progress_label(e) if e.resume else '')) }}{% endfor %}
   </div>
 </section>
 {% endif %}
 
-{% if recent %}
-<section class="shelf">
-  <div class="shelf-head">
-    <h2>Recently added</h2>
-    <a class="muted" href="{{ url_for('main.library_page') }}">Library →</a>
-  </div>
-  <div class="shelf-row scroll-fade">
-    {% for e in recent %}
-      {{ episode_card(e, e.show_title ~ ' · ' ~ (e.published_at | localtime(date_only=True))) }}
-    {% endfor %}
-  </div>
-</section>
-{% endif %}
-
-<div class="grid status-grid">
-  <section class="card">
-    <h2>Connections</h2>
-    <dl class="kv">
-      <dt>Patreon</dt><dd>{{ status_badge(patreon) }}</dd>
-      <dt>Pocket Casts</dt><dd>{{ status_badge(pocketcasts) }}</dd>
-      {% if youtube.state != 'not_set' %}<dt>YouTube</dt><dd>{{ status_badge(youtube) }}</dd>{% endif %}
-    </dl>
-    {% if patreon.state == 'not_set' or pocketcasts.state == 'not_set' %}
-      <p><a href="{{ url_for('main.settings') }}">Add credentials in Settings</a></p>
-    {% endif %}
-  </section>
-
-  <section class="card">
-    <h2>Sync</h2>
-    <dl class="kv">
-      <dt>Last run</dt>
-      <dd>
-        {% if last_run %}
-          <a href="{{ url_for('main.activity') }}">{{ last_run.started_at | localtime }}</a>
-          · <span class="run-{{ last_run.status }}">{{ last_run.status }}</span>
-          · {{ last_run.episodes_updated }} written{% if last_run.dry_run %} (dry run){% endif %}
-        {% else %}<span class="muted">No runs yet</span>{% endif %}
-      </dd>
-      <dt>Interval</dt><dd>Every {{ interval }} minutes</dd>
-      <dt>Next run</dt>
-      <dd>{% if next_run %}{{ next_run | localtime }}{% elif scheduler_on %}<span class="muted">Pending</span>{% else %}<span class="muted">Scheduler off</span>{% endif %}</dd>
-    </dl>
-    <form method="post" action="{{ url_for('main.sync_now') }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button type="submit">Sync now</button>
-      <span class="muted">Restarts the {{ interval }}-minute countdown.</span>
-    </form>
-  </section>
-
-  <section class="card">
-    <h2>Library</h2>
-    <dl class="kv">
-      <dt>Enabled sources</dt><dd>{{ counts.sources }}</dd>
-      <dt>Episodes</dt><dd><a href="{{ url_for('main.episodes') }}">{{ counts.episodes }}</a></dd>
-      <dt>Matched</dt><dd>{{ counts.matched }}</dd>
-      <dt>Unmatched</dt><dd>{% if counts.unmatched %}<a class="warn-text" href="{{ url_for('main.episodes', filter='unmatched') }}">{{ counts.unmatched }}</a>{% else %}0{% endif %}</dd>
-    </dl>
-    <form method="post" action="{{ url_for('main.refresh_episodes') }}">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input type="hidden" name="next" value="{{ url_for('main.dashboard') }}">
-      <button type="submit" class="secondary">Refresh</button>
-    </form>
-  </section>
+<div class="sync-line small muted">
+  <a href="{{ url_for('main.activity') }}">{{ icon('check-circle' if status.ok else 'alert', 'icon-sm ' ~ ('text-success' if status.ok else 'text-warning')) }}<span>
+    {%- if not status.last %}Not synced yet
+    {%- elif status.last.status == 'running' %}Syncing now
+    {%- elif status.last.status == 'ok' %}Synced{{ ' (dry run)' if status.last.dry_run }} {{ status.last.started_at | ago }}
+    {%- else %}Last sync {{ 'stopped' if status.last.status == 'aborted' else 'failed' }} {{ status.last.started_at | ago }}{% endif %}, {{ status.logins }}</span></a>
+  <form method="post" action="{{ url_for('main.sync_now') }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="btn-icon" title="Sync now" aria-label="Sync now">{{ icon('refresh', 'icon-sm') }}</button>
+  </form>
 </div>
 {% endblock %}

@@ -1,10 +1,10 @@
-{# Artwork and Plex-style cards. Images are served from the local cache via /art/<key>. #}
+{#- Artwork, episode cards and rows. Images are served from the local cache via /art/<key>; one that won't load is
+    swapped or removed by static/theme-head.js (data-art, data-fallback). Import "with context": rows use request. -#}
+{% from "macros/icons.html" import icon %}
 
-{% macro art_img(key, fallback=None, cls="") -%}
+{% macro art_img(key, fallback=None, cls="art") -%}
   {%- if key -%}
-  <img class="art {{ cls }}" src="{{ url_for('main.art', key=key) }}" loading="lazy" alt=""
-       {% if fallback %}onerror="this.onerror=function(){this.remove()};this.src='{{ url_for('main.art', key=fallback) }}';this.classList.add('fallback')"
-       {% else %}onerror="this.remove()"{% endif %}>
+  <img class="{{ cls }}" src="{{ url_for('main.art', key=key) }}" loading="lazy" alt="" data-art{% if fallback %} data-fallback="{{ url_for('main.art', key=fallback) }}"{% endif %}>
   {%- endif -%}
 {%- endmacro %}
 
@@ -12,22 +12,32 @@
   <span class="art-ph" aria-hidden="true">{{ (title or '?')[:1] | upper }}</span>
 {%- endmacro %}
 
-{% macro episode_thumb(e) -%}
-  <div class="thumb{{ ' is-played' if e.state == 'played' else '' }}">
+{% macro progress_label(e) -%}{{ e.resume.position_secs | hms }} of {{ e.duration_secs | hms }}{%- endmacro %}
+
+{% macro episode_thumb(e, small=False) -%}
+  <div class="ep-thumb{{ ' is-played' if e.state == 'played' }}">
     {{ placeholder(e.show_title or e.title) }}
     {{ art_img(e.thumb_key, fallback=e.show_art_key) }}
+    {% if not small %}
     {% if e.is_new %}<span class="new-pill">NEW</span>{% endif %}
     {% if e.state == 'unwatched' %}<span class="corner" title="Not started"></span>
-    {% elif e.state == 'played' %}<span class="played" title="Played">✓</span>{% endif %}
+    {% elif e.state == 'played' %}<span class="played" title="Played">{{ icon('check', 'icon-sm') }}</span>{% endif %}
     {% if e.duration_secs %}<span class="len">{{ e.duration_secs | hms }}</span>{% endif %}
+    {% endif %}
     {% if e.state == 'in_progress' %}<div class="bar"><span style="width: {{ '%.1f' | format(e.progress_pct) }}%"></span></div>{% endif %}
   </div>
 {%- endmacro %}
 
-{% macro open_with(e, href, info=True) -%}
-  {#- Attributes for the "Open with…" sheet: only when the episode has a Pocket Casts match,
-      otherwise the link just goes to the video. -#}
-  {%- if e.pc_web_url -%}
+{% macro video_href(e) -%}
+  {{ url_for('main.go_episode', episode_id=e.id) if e.state == 'in_progress' else (e.patreon_url or url_for('main.episode_page', episode_id=e.id)) }}
+{%- endmacro %}
+
+{% macro open_with(e, info=True) -%}
+  {#- What a link to an episode needs: the video, and (when it has a Pocket Casts match) the "Open with…" sheet. -#}
+  {%- set href = video_href(e) -%}
+  href="{{ href }}" target="_blank" rel="noopener"
+  {%- if e.state == 'in_progress' and e.resume_url %} data-direct="{{ e.resume_url }}"{% endif %}
+  {%- if e.pc_web_url %}
     data-choose data-title="{{ e.title }}" data-video-label="{{ e.source_name }}"
     data-video-url="{{ href }}" data-video-direct="{{ e.resume_url or e.patreon_url or href }}"
     data-pc-url="{{ e.pc_web_url }}" data-pc-direct="{{ e.pc_app_url }}"
@@ -36,14 +46,13 @@
   {%- endif -%}
 {%- endmacro %}
 
+{% macro star_label(e) -%}{{ 'Remove from My List' if e.in_list else 'Save to My List' }}{%- endmacro %}
+
 {% macro episode_card(e, subtitle) -%}
-  {%- set href = url_for('main.go_episode', episode_id=e.id) if e.state == 'in_progress' else (e.patreon_url or url_for('main.episodes')) -%}
   <div class="ep-card-wrap">
-  <a class="ep-card" href="{{ href }}" target="_blank" rel="noopener" title="{{ e.title }}"
-     {% if e.state == 'in_progress' and e.resume_url %}data-direct="{{ e.resume_url }}"{% endif %}
-     {{ open_with(e, href) }}>
+  <a class="ep-card" title="{{ e.title }}" {{ open_with(e) }}>
     {{ episode_thumb(e) }}
-    <span class="ep-title">{{ e.title }}</span>
+    <span class="ep-title">{{ e.title | short_title }}</span>
     <span class="ep-sub">{{ subtitle }}</span>
   </a>
   {#- The star sits over the thumbnail but outside the link (a form can't go inside one).
@@ -53,93 +62,108 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="next" value="{{ url_for('main.dashboard') }}">
       <button type="submit" name="in_list" value="{{ '0' if e.in_list else '1' }}" data-episode="{{ e.id }}"
-              class="{{ 'on' if e.in_list else '' }}" aria-pressed="{{ 'true' if e.in_list else 'false' }}"
-              title="{{ 'Remove from My List' if e.in_list else 'Save to My List' }}"
-              aria-label="{{ 'Remove from My List' if e.in_list else 'Save to My List' }}">{{ '★' if e.in_list else '☆' }}</button>
+              class="{{ 'on' if e.in_list }}" aria-pressed="{{ 'true' if e.in_list else 'false' }}"
+              title="{{ star_label(e) }}" aria-label="{{ star_label(e) }}">{{ icon('star', 'icon-sm') }}</button>
     </form>
   </div>
   </div>
 {%- endmacro %}
 
+{% macro next_row(e, back) -%}
+  {#- One episode in Home's Next list: what's left of it, why it's here, and Mark as played. -#}
+  {%- set started = e.resume_url and e.resume.position_secs > 0 -%}
+  <li class="du-row next-row">
+    <a class="next-thumb" {{ open_with(e) }} aria-label="{{ 'Continue' if started else 'Play' }} {{ e.title }}">{{ episode_thumb(e, small=True) }}</a>
+    <div class="du-row-main">
+      <a class="next-title" href="{{ url_for('main.episode_page', episode_id=e.id) }}">{{ e.title | short_title }}</a>
+      <div class="du-row-sub"><span class="next-left">
+        {%- if e.left_secs is none %}Length not known{% else %}{{ e.left_secs | mins }}{{ ' left' if started }}{% endif -%}
+        </span> · {{ e.show_title }}
+        {%- if e.why == 'list' %} · My List{% elif e.why == 'follows' %} · {{ 'new' if e.is_new else 'next episode' }}{% endif %}</div>
+    </div>
+    <div class="next-end">
+      <form method="post" action="{{ url_for('main.set_played_route', episode_id=e.id) }}" data-mark>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ back }}">
+        <button type="submit" name="played" value="1" class="btn-icon" title="Mark as played" aria-label="Mark {{ e.title }} as played">{{ icon('check', 'icon') }}</button>
+      </form>
+      <a class="btn {{ 'btn-primary' if started else 'btn-ghost' }} btn-sm next-play" {{ open_with(e) }}>{{ icon('play', 'icon-sm') }}{{ 'Continue' if started else 'Play' }}</a>
+    </div>
+  </li>
+{%- endmacro %}
+
 {% set method_labels = {'auto_title': 'Title', 'auto_duration': 'Date + length', 'auto_date': 'Fuzzy', 'manual': 'Manual'} %}
 
 {% macro star_chip(e) -%}
-  {#- ☆/★ My List toggle; goes inside a form that carries csrf_token and next. -#}
-  <button type="submit" class="chip{{ ' chip-on' if e.in_list else '' }}" formaction="{{ url_for('main.toggle_list', episode_id=e.id) }}"
+  {#- My List toggle; goes inside a form that carries csrf_token and next. -#}
+  <button type="submit" class="du-chip{{ ' chip-on' if e.in_list }}" formaction="{{ url_for('main.toggle_list', episode_id=e.id) }}"
           name="in_list" value="{{ '0' if e.in_list else '1' }}" aria-pressed="{{ 'true' if e.in_list else 'false' }}"
-          title="{{ 'Remove from My List' if e.in_list else 'Save to My List' }}{{ ' (and star in Pocket Casts)' if e.pc_web_url else '' }}">
-    {{- '★ In My List' if e.in_list else '☆ My List' -}}</button>
+          title="{{ star_label(e) }}{{ ' (and star in Pocket Casts)' if e.pc_web_url }}">{{ icon('star', 'icon-sm') }}{{ 'In My List' if e.in_list else 'My List' }}</button>
 {%- endmacro %}
 
-{% macro star_button(e, back) -%}
-  <form method="post" class="inline-form">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="next" value="{{ back }}">
-    {{ star_chip(e) }}
-  </form>
+{% macro played_chip(e) -%}
+  {%- set done = e.state == 'played' -%}
+  <button type="submit" class="du-chip" formaction="{{ url_for('main.set_played_route', episode_id=e.id) }}" name="played" value="{{ '0' if done else '1' }}"
+          title="{{ 'Back to the start' if done else 'Mark as played' }}{{ ' in Pocket Casts' if e.pc_web_url }}">{{ icon('undo' if done else 'check', 'icon-sm') }}{{ 'Mark unplayed' if done else 'Mark played' }}</button>
+{%- endmacro %}
+
+{% macro where_label(e) -%}
+  {{ e.published_at | localtime(date_only=True) }}{% if e.duration_secs %} · {{ e.duration_secs | hms }}{% endif %}
+  {%- if e.state == 'in_progress' %} · <span class="text-warning">{{ e.resume.position_secs | hms }} ({{ 'Pocket Casts' if e.resume.source == 'pocketcasts' else e.source_name }})</span>
+  {%- elif e.state == 'played' %} · Played{% endif %}
+  {%- if e.match_method == 'none' and not e.match_locked %} · <span class="text-warning">Unmatched</span>{% endif %}
 {%- endmacro %}
 
 {% macro episode_row(e, with_show=False) -%}
-  {#- One episode in a list (show pages, search results). Import "with context": uses request. -#}
-  {%- set href = url_for('main.go_episode', episode_id=e.id) if e.state == 'in_progress' else (e.patreon_url or '#') -%}
+  {#- One episode in a list (show pages, search results): My List and played beside it, everything else in its menu. -#}
   {%- set back = request.full_path.rstrip('?') -%}
   <li class="ep-row" id="episode-{{ e.id }}">
-    <a class="ep-row-thumb" href="{{ href }}"
-       {% if e.state == 'in_progress' and e.resume_url %}data-direct="{{ e.resume_url }}"{% endif %}
-       {{ open_with(e, href) }} target="_blank" rel="noopener" aria-label="Open {{ e.title }}">{{ episode_thumb(e) }}</a>
+    <a class="ep-row-thumb" {{ open_with(e) }} aria-label="Open {{ e.title }}">{{ episode_thumb(e) }}</a>
     <div class="ep-row-body">
-      <h3><a class="ep-title-link" href="{{ url_for('main.episode_page', episode_id=e.id) }}">{{ e.title }}</a></h3>
-      <p class="muted">
-        {% if with_show %}{{ e.show_title }} · {% endif %}
-        {{ e.published_at | localtime(date_only=True) }}{% if e.duration_secs %} · {{ e.duration_secs | hms }}{% endif %}
-        {% if e.state == 'in_progress' %} · <span class="warn-text">{{ e.resume.position_secs | hms }} ({{ 'Pocket Casts' if e.resume.source == 'pocketcasts' else e.source_name }})</span>
-        {% elif e.state == 'played' %} · Played{% endif %}
-      </p>
-      <p class="ep-row-actions">
-        {% if e.resume_url and e.resume.position_secs > 0 %}
-          <a href="{{ url_for('main.go_episode', episode_id=e.id) }}" target="_blank" rel="noopener"
-             data-direct="{{ e.resume_url }}">Continue on {{ e.source_name }}</a>
-        {% elif e.patreon_url %}
-          <a href="{{ e.patreon_url }}" target="_blank" rel="noopener">Open on {{ e.source_name }}</a>
-        {% endif %}
-        {% if e.pc_web_url %}
-          <a href="{{ e.pc_web_url }}" target="_blank" rel="noopener" data-direct="{{ e.pc_app_url }}">Open in Pocket Casts</a>
-        {% endif %}
-        <a class="match-link" href="{{ url_for('main.match_episode', episode_id=e.id, next=back) }}">
-          {% if e.match_method != 'none' %}Pocket Casts: {{ method_labels[e.match_method] }} match
-          {% elif e.match_locked %}No Pocket Casts match{% else %}<span class="warn-text">Unmatched</span>{% endif %}</a>
-      </p>
-      <form method="post" class="ep-row-tools">
+      <h3 class="ep-row-title"><a href="{{ url_for('main.episode_page', episode_id=e.id) }}">{{ e.title }}</a></h3>
+      <p class="small muted">{% if with_show %}{{ e.show_title }} · {% endif %}{{ where_label(e) }}</p>
+      <form method="post" class="row ep-tools">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="next" value="{{ back }}#episode-{{ e.id }}">
-        {{ star_chip(e) }}
         {% if e.hidden %}
-          <button type="submit" class="chip" formaction="{{ url_for('main.hide_episode', episode_id=e.id) }}"
-                  name="hidden" value="0">Unhide</button>
+        <button type="submit" class="du-chip" formaction="{{ url_for('main.hide_episode', episode_id=e.id) }}" name="hidden" value="0">{{ icon('eye', 'icon-sm') }}Unhide</button>
         {% else %}
-          {% if e.pc_web_url %}
-            <button type="submit" class="chip" formaction="{{ url_for('main.sync_episode', episode_id=e.id) }}"
-                    title="Read the latest progress for this episode and update Pocket Casts now">↻ Sync now</button>
-            {% if e.pocketcasts_status == 3 %}
-              <button type="submit" class="chip" formaction="{{ url_for('main.set_played_route', episode_id=e.id) }}"
-                      name="played" value="0" title="Mark unplayed in Pocket Casts, back to the start">Mark unplayed</button>
-            {% else %}
-              <button type="submit" class="chip" formaction="{{ url_for('main.set_played_route', episode_id=e.id) }}"
-                      name="played" value="1" title="Mark played in Pocket Casts">✓ Mark played</button>
-              {% if e.pocketcasts_status == 2 %}
-              <button type="submit" class="chip" formaction="{{ url_for('main.set_played_route', episode_id=e.id) }}"
-                      name="played" value="0" title="Mark unplayed in Pocket Casts, back to the start">Mark unplayed</button>
-              {% endif %}
-            {% endif %}
-          {% endif %}
-          {% if e.state != 'played' and not with_show %}
-            <button type="submit" class="chip" formaction="{{ url_for('main.catch_up', episode_id=e.id) }}"
-                    data-confirm="Mark “{{ e.title }}” and every older episode in this show as played?"
-                    title="Catch up: mark this and every older episode in the show as played">Played up to here</button>
-          {% endif %}
-          <button type="submit" class="chip" formaction="{{ url_for('main.hide_episode', episode_id=e.id) }}"
-                  name="hidden" value="1" title="Hide from the library, rows and Matching">Hide</button>
+        {{ star_chip(e) }}
+        {{ played_chip(e) }}
         {% endif %}
+        <details class="menu-wrap" data-menu>
+          <summary class="btn-icon" aria-label="More for {{ e.title }}" title="More">{{ icon('more', 'icon') }}</summary>
+          <div class="menu">
+            {% if e.resume_url and e.resume.position_secs > 0 %}
+            <a class="menu-item" href="{{ url_for('main.go_episode', episode_id=e.id) }}" target="_blank" rel="noopener" data-direct="{{ e.resume_url }}">{{ icon('play', 'icon-sm') }}Continue on {{ e.source_name }}</a>
+            {% elif e.patreon_url %}
+            <a class="menu-item" href="{{ e.patreon_url }}" target="_blank" rel="noopener">{{ icon('external', 'icon-sm') }}Open on {{ e.source_name }}</a>
+            {% endif %}
+            {% if e.pc_web_url %}
+            <a class="menu-item" href="{{ e.pc_web_url }}" target="_blank" rel="noopener" data-direct="{{ e.pc_app_url }}">{{ icon('headphones', 'icon-sm') }}Open in Pocket Casts</a>
+            {% endif %}
+            <a class="menu-item" href="{{ url_for('main.match_episode', episode_id=e.id, next=back) }}">{{ icon('link', 'icon-sm') }}
+              {%- if e.match_method != 'none' %}{{ method_labels[e.match_method] }} match: change
+              {%- elif e.match_locked %}No Pocket Casts match: change{% else %}Match to Pocket Casts{% endif %}</a>
+            {% if not e.hidden %}
+            {% if e.pc_web_url %}
+            <button type="submit" class="menu-item" formaction="{{ url_for('main.sync_episode', episode_id=e.id) }}"
+                    title="Read the latest progress for this episode and update Pocket Casts now">{{ icon('refresh', 'icon-sm') }}Sync now</button>
+            {% endif %}
+            {% if e.state == 'in_progress' %}
+            <button type="submit" class="menu-item" formaction="{{ url_for('main.set_played_route', episode_id=e.id) }}" name="played" value="0"
+                    title="Back to the start">{{ icon('undo', 'icon-sm') }}Mark unplayed</button>
+            {% endif %}
+            {% if e.state != 'played' and not with_show %}
+            <button type="submit" class="menu-item" formaction="{{ url_for('main.catch_up', episode_id=e.id) }}"
+                    data-confirm="Mark “{{ e.title }}” and every older episode in this show as played?" data-confirm-yes="Mark played"
+                    title="Catch up: mark this and every older episode in the show as played">{{ icon('check-circle', 'icon-sm') }}Played up to here</button>
+            {% endif %}
+            <button type="submit" class="menu-item" formaction="{{ url_for('main.hide_episode', episode_id=e.id) }}" name="hidden" value="1"
+                    title="Hide from the library, Home and Matching">{{ icon('x', 'icon-sm') }}Hide</button>
+            {% endif %}
+          </div>
+        </details>
       </form>
     </div>
   </li>
@@ -156,4 +180,8 @@
     <span class="tile-title">{{ show.title }}</span>
     <span class="ep-sub">{% if show.new_count %}<span class="new-text">{{ show.new_count }} new</span> · {% endif %}{{ show.episodes | length }} episodes{% if show.in_progress %} · {{ show.in_progress }} in progress{% endif %}</span>
   </a>
+{%- endmacro %}
+
+{% macro shelf_open(title) -%}
+  <div class="row-between shelf-head"><h2 class="h2">{{ title }}</h2>{% if caller %}<div class="row small muted">{{ caller() }}</div>{% endif %}</div>
 {%- endmacro %}

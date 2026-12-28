@@ -19,7 +19,7 @@ from .resume import parse_time
 from .alerts import current_problems
 
 from . import auth
-from .auth import safe_next
+from .du_web import safe_next
 from .crypto import SecretError
 from .db import get_db, utcnow
 from .discovery import check_patreon_session, discover_all
@@ -31,14 +31,14 @@ from .linking import (
 from .patreon import PatreonBlocked, PatreonError, PatreonSessionExpired
 from .pocketcasts import PocketCastsAuthError, PocketCastsBlocked, PocketCastsError
 from .matching import strip_channel_suffix, title_similarity
-from . import artwork, backup, catchup, hide_rules, history, library, my_list, notes, stats
+from . import artwork, backup, catchup, hide_rules, history, library, my_list, notes, stats, undo
 from .library import EPISODE_QUERY, annotate
 from .resume import TIMESTAMP_PARAM_PATTERN
 from .scheduler import (
     backfill_status, next_run_at, restart_countdown, run_date_backfill, run_soon, run_sync_now, scheduler_running,
     start_date_backfill,
 )
-from .sync import SyncBusy, set_played, sync_one_episode
+from .sync import SyncBusy, mark_here, restore_played, set_played, sync_one_episode
 from .sync import _lock as sync_lock
 from .services import (
     NotConfigured, art_dir, patreon_client, pocketcasts_client, pocketcasts_configured, pocketcasts_tokens,
@@ -256,38 +256,61 @@ def go_episode(episode_id: int):
 
 # --- dashboard and settings ---
 
+TIME_CHOICES = (15, 30, 60)     # minutes: "How long have you got?"
+NEXT_SHOWN = 8
+
+
 @bp.get("/")
 def dashboard():
     store = get_store()
-    db = get_db()
     all_shows = shows()
-    last_run = db.execute("SELECT * FROM sync_runs ORDER BY started_at DESC LIMIT 1").fetchone()
-    counts = db.execute(
-        "SELECT (SELECT COUNT(*) FROM sources WHERE enabled = 1) AS sources, "
-        "(SELECT COUNT(*) FROM episodes) AS episodes, "
-        "(SELECT COUNT(*) FROM episodes WHERE match_method != 'none') AS matched, "
-        "(SELECT COUNT(*) FROM episodes e JOIN sources s ON s.id = e.source_id "
-        " WHERE e.match_method = 'none' AND e.match_locked = 0 AND e.hidden = 0 "
-        " AND s.pocketcasts_podcast_uuid IS NOT NULL) AS unmatched"
-    ).fetchone()
+    minutes = request.args.get("minutes", type=int)
+    minutes = minutes if minutes in TIME_CHOICES else None
+    everything = library.next_list(all_shows, my_list.ids(get_db()))
+    fitting = library.fits(everything, minutes)
+    show_all = request.args.get("all") == "1"
     return render_template(
         "dashboard.html",
-        patreon=connection_status(store, "patreon"),
-        pocketcasts=connection_status(store, "pocketcasts"),
-        youtube=connection_status(store, "youtube"),
-        dry_run=store.get_bool("dry_run"),
-        interval=store.get_int("sync_interval_minutes"),
-        last_run=last_run,
-        counts=counts,
-        next_run=next_run_at(),
-        scheduler_on=scheduler_running(),
-        watching=library.continue_watching(all_shows),
-        my_list=library.in_order(all_shows, my_list.ids(db))[:16],
-        up_next=library.up_next(all_shows),
+        next_up=fitting if show_all else fitting[:NEXT_SHOWN], next_total=len(fitting), show_all=show_all,
+        anything=bool(everything), minutes=minutes, choices=TIME_CHOICES,
         new_week=library.new_this_week(all_shows),
         recently_watched=recently_watched(all_shows),
-        recent=library.recently_added(all_shows),
+        dry_run=store.get_bool("dry_run"),
+        setup=missing_setup(store),
+        status=status_line(store),
     )
+
+
+def missing_setup(store: SettingsStore) -> dict | None:
+    """What still has to be entered before anything can sync: Home shows it first."""
+    settings = {"endpoint": "main.settings", "action": "Open Settings"}
+    if not pocketcasts_configured(store):
+        return {**settings, "title": "Add your Pocket Casts login",
+                "body": "And Patreon or YouTube, so there's something to read your progress from."}
+    if not (store.is_set("patreon_session_id") or store.is_set("youtube_cookies")):
+        return {**settings, "title": "Add Patreon or YouTube", "body": "So there's something to read your progress from."}
+    if not (has_sources(get_db(), "patreon") or has_sources(get_db(), "youtube")):
+        return {"endpoint": "main.sources", "action": "Open Sources", "title": "Add a source",
+                "body": "The Patreon campaign or YouTube channel to follow."}
+    return None
+
+
+SERVICE_NAMES = {"patreon": "Patreon", "pocketcasts": "Pocket Casts", "youtube": "YouTube"}
+
+
+def status_line(store: SettingsStore) -> dict:
+    """Home's last line: when it last synced and whether the logins work. Problems have their banner as well."""
+    last = get_db().execute("SELECT status, dry_run, started_at, finished_at FROM sync_runs "
+                            "ORDER BY id DESC LIMIT 1").fetchone()
+    states = {name: connection_status(store, service)["state"] for service, name in SERVICE_NAMES.items()}
+    used = {name: state for name, state in states.items() if state != "not_set"}
+    bad = [name for name, state in used.items() if state in ("expired", "error")]
+    unknown = [name for name, state in used.items() if state == "unknown"]
+    count = {1: "login", 2: "both logins", 3: "all three logins"}.get(len(used))
+    logins = (f"{' and '.join(bad)} login needs you" if len(bad) == 1 else f"{' and '.join(bad)} logins need you") if bad \
+        else f"{' and '.join(unknown)} not checked yet" if unknown else f"{count} fine" if count else "no logins yet"
+    ok = not bad and (last is None or last["status"] in ("ok", "running"))
+    return {"last": last, "logins": logins, "ok": ok}
 
 
 @bp.get("/library")
@@ -422,10 +445,34 @@ def move_in_list(episode_id: int):
     return redirect(url_for("main.list_page", _anchor=f"episode-{episode_id}"))
 
 
+def said(message: str, undo_token: str | None = None):
+    """The answer to a one-tap change: JSON for the page scripts, otherwise a toast on the page it came from."""
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify(message=message, undo=undo_token)
+    flash(message, f"undo:{undo_token}" if undo_token else "ok")
+    return redirect(safe_next(request.form.get("next") or url_for("main.library_page")))
+
+
+def refused(message: str, level: str = "error", status: int = 400):
+    if request.headers.get("X-Requested-With") == "fetch":
+        return jsonify(error=message), status
+    flash(message, level)
+    return redirect(safe_next(request.form.get("next") or url_for("main.library_page")))
+
+
+def episode_title(episode_id: int) -> str:
+    row = get_db().execute("SELECT title FROM episodes WHERE id = ?", (episode_id,)).fetchone()
+    if row is None:
+        abort(404)
+    title = strip_channel_suffix(row["title"])
+    return f"“{title[:59].rstrip()}…”" if len(title) > 60 else f"“{title}”"     # it goes in the session cookie
+
+
 @bp.post("/episodes/<int:episode_id>/hide")
 def hide_episode(episode_id: int):
     hidden = request.form.get("hidden", "1") == "1"
-    db = get_db()
+    title, db = episode_title(episode_id), get_db()
+    before = undo.hide_state(db, episode_id)
     with db:
         if hidden:
             db.execute("UPDATE episodes SET hidden = 1, hidden_by_rule = NULL WHERE id = ?", (episode_id,))
@@ -433,8 +480,7 @@ def hide_episode(episode_id: int):
             # Unhiding by hand wins over auto-hide rules from now on.
             db.execute("UPDATE episodes SET hidden = 0, hidden_by_rule = NULL, hide_override = 1 WHERE id = ?",
                        (episode_id,))
-    flash("Hidden. Find it again under the Hidden filter." if hidden else "Unhidden.", "ok")
-    return redirect(safe_next(request.form.get("next") or url_for("main.library_page")))
+    return said(f"{title} hidden." if hidden else f"{title} unhidden.", undo.token("hide", episode_id, before))
 
 
 @bp.post("/library/<int:source_id>/<slug>/hide-unmatched")
@@ -616,18 +662,43 @@ def sync_episode(episode_id: int):
 
 @bp.post("/episodes/<int:episode_id>/played")
 def set_played_route(episode_id: int):
-    store = get_store()
-    back = safe_next(request.form.get("next") or url_for("main.library_page"))
+    """Played or unplayed: in Pocket Casts, or only here if the episode has no match there."""
+    store, db = get_store(), get_db()
     played = request.form.get("played") == "1"
+    title = episode_title(episode_id)
+    row = db.execute(EPISODE_QUERY + " WHERE e.id = ?", (episode_id,)).fetchone()
     try:
-        flash(set_played(get_db(), episode_id, played, pocketcasts_client(store)) + ".", "ok")
+        if row["pocketcasts_episode_uuid"] and row["matched_podcast_uuid"]:
+            _, before = set_played(db, episode_id, played, pocketcasts_client(store))
+            where = ""
+        else:
+            _, before = mark_here(db, episode_id, played)
+            where = " in PodBridge (it has no Pocket Casts match)"
     except SyncBusy:
-        flash("A sync is running right now. Try again in a moment.", "warn")
-    except ValueError as exc:
-        flash(str(exc), "error")
+        return refused("A sync is running right now. Try again in a moment.", "warn", 409)
     except POCKETCASTS_FAILURES as exc:
-        flash(pocketcasts_failure(store, exc), "error")
-    return redirect(back)
+        return refused(pocketcasts_failure(store, exc), status=502)
+    return said(f"{title} marked as {'played' if played else 'unplayed'}{where}.",
+                undo.token("played", episode_id, before))
+
+
+@bp.post("/undo")
+def undo_change():
+    """Put back what a toast's Undo refers to (undo.py)."""
+    store, db = get_store(), get_db()
+    try:
+        kind, episode_id, before = undo.read(request.form.get("token", ""))
+        if kind == "hide":
+            undo.restore_hide(db, episode_id, before)
+        else:
+            restore_played(db, episode_id, before, pocketcasts_client(store) if "left_status" in before else None)
+    except SyncBusy:
+        return refused("A sync is running right now. Try again in a moment.", "warn", 409)
+    except POCKETCASTS_FAILURES as exc:
+        return refused(pocketcasts_failure(store, exc), status=502)
+    except ValueError as exc:
+        return refused(str(exc))
+    return said("Put back as it was.")
 
 
 @bp.get("/activity")
@@ -642,7 +713,8 @@ def activity():
             [r["id"] for r in runs]).fetchall()
         for row in rows:
             events[row["run_id"]].append(row)
-    return render_template("activity.html", runs=runs, events=events)
+    return render_template("activity.html", runs=runs, events=events, next_run=next_run_at(),
+                           scheduler_on=scheduler_running(), interval=get_store().get_int("sync_interval_minutes"))
 
 
 @bp.route("/settings", methods=["GET", "POST"])
@@ -815,7 +887,12 @@ def episodes():
     by_source: dict[int, list] = {s["id"]: [] for s in sources}
     for row in rows:
         by_source.setdefault(row["source_id"], []).append(annotate(row, param))
-    return render_template("episodes.html", sources=sources, by_source=by_source,
+    counts = db.execute(
+        "SELECT COALESCE(SUM(e.match_method != 'none'), 0) AS matched, "
+        "COALESCE(SUM(e.match_method = 'none' AND e.match_locked = 0 AND e.hidden = 0 "
+        "    AND s.pocketcasts_podcast_uuid IS NOT NULL), 0) AS unmatched "
+        "FROM episodes e JOIN sources s ON s.id = e.source_id").fetchone()
+    return render_template("episodes.html", sources=sources, by_source=by_source, counts=counts,
                            filters=list(EPISODE_FILTERS), current=current)
 
 

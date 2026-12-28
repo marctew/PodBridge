@@ -300,32 +300,111 @@ def sync_one_episode(conn, store: SettingsStore, episode_id: int, pocketcasts: P
         _lock.release()
 
 
-def set_played(conn, episode_id: int, played: bool, pocketcasts: PocketCastsClient) -> str:
+PLACE_COLUMNS = ("pocketcasts_status", "pocketcasts_position_secs", "pocketcasts_changed_at",
+                 "synced_patreon_updated_at", "last_synced_at")
+
+
+def _place(conn, episode_id: int) -> dict:
+    """Everything marking an episode changes, so Undo can put it back."""
+    row = conn.execute(f"SELECT {', '.join('p.' + c for c in PLACE_COLUMNS)}, e.marked_played_at FROM episodes e "
+                       "LEFT JOIN progress p ON p.episode_id = e.id WHERE e.id = ?", (episode_id,)).fetchone()
+    return dict(row)
+
+
+def _write_state(conn, pocketcasts: PocketCastsClient, ep, status: int, position: int) -> None:
+    pocketcasts.update_episode(ep["pocketcasts_episode_uuid"], ep["matched_podcast_uuid"], position=position,
+                               duration=int(ep["pc_duration"] or ep["duration_secs"] or 0), status=status)
+
+
+def _log_manual(conn, episode_id: int, action: str, detail: str) -> None:
+    run_id = conn.execute(
+        "INSERT INTO sync_runs (started_at, finished_at, tier, dry_run, status, episodes_checked, "
+        "episodes_updated) VALUES (?, ?, 'manual', 0, 'ok', 1, 1)", (utcnow(), utcnow())).lastrowid
+    conn.execute("INSERT INTO sync_events (run_id, episode_id, action, detail) VALUES (?, ?, ?, ?)",
+                 (run_id, episode_id, action, detail))
+
+
+def _is_matched(ep) -> bool:
+    return bool(ep["pocketcasts_episode_uuid"] and ep["matched_podcast_uuid"])
+
+
+def set_played(conn, episode_id: int, played: bool, pocketcasts: PocketCastsClient) -> tuple[str, dict]:
     """Mark a matched episode played (at its end) or unplayed (back to the start) in Pocket Casts.
     An explicit choice, so it's written even in dry run, and the episode is marked as decided so
-    the next sync doesn't immediately push the source's position back over it. Returns a summary."""
+    the next sync doesn't immediately push the source's position back over it.
+    Returns a summary, and what it was like before, for restore_played()."""
     if not _lock.acquire(blocking=False):
         raise SyncBusy("A sync is already running")
     try:
         ep = _episode(conn, episode_id)
-        if ep is None or not (ep["pocketcasts_episode_uuid"] and ep["matched_podcast_uuid"]):
+        if ep is None or not _is_matched(ep):
             raise ValueError("This episode isn't matched to a Pocket Casts episode")
+        try:  # the place to remember is where Pocket Casts is now, not where it was at the last sync
+            _refresh_pocketcasts(conn, pocketcasts, ep)
+        except (PocketCastsError, TransportError) as exc:
+            log.info("Fresh Pocket Casts state unavailable before marking: %s", type(exc).__name__)
+        before = _place(conn, episode_id)
+        last_history = _last_history(conn, episode_id)
         duration = int(ep["pc_duration"] or ep["duration_secs"] or 0)
         status, position = (PC_PLAYED, duration) if played else (PC_UNPLAYED, 0)
-        pocketcasts.update_episode(ep["pocketcasts_episode_uuid"], ep["matched_podcast_uuid"],
-                                   position=position, duration=duration, status=status)
+        _write_state(conn, pocketcasts, ep, status, position)
         detail = "Marked played in Pocket Casts (by you)" if played else "Marked unplayed in Pocket Casts (by you)"
         with conn:
             apply_pocketcasts_state(conn, episode_id, status, float(position))
             conn.execute("UPDATE pocketcasts_episodes SET playing_status = ?, played_up_to = ? WHERE uuid = ?",
                          (status, position, ep["pocketcasts_episode_uuid"]))
+            if not played:
+                conn.execute("UPDATE episodes SET marked_played_at = NULL WHERE id = ?", (episode_id,))
             if ep["patreon_updated_at"]:
                 _mark_decided(conn, episode_id, ep["patreon_updated_at"])
-            run_id = conn.execute(
-                "INSERT INTO sync_runs (started_at, finished_at, tier, dry_run, status, episodes_checked, "
-                "episodes_updated) VALUES (?, ?, 'manual', 0, 'ok', 1, 1)", (utcnow(), utcnow())).lastrowid
-            conn.execute("INSERT INTO sync_events (run_id, episode_id, action, detail) VALUES (?, ?, ?, ?)",
-                         (run_id, episode_id, "mark_played" if played else "set_position", detail))
-        return detail
+            _log_manual(conn, episode_id, "mark_played" if played else "set_position", detail)
+        newest = _last_history(conn, episode_id)
+        return detail, {**before, "left_status": status, "history_id": newest if newest != last_history else None}
+    finally:
+        _lock.release()
+
+
+def _last_history(conn, episode_id: int) -> int | None:
+    return conn.execute("SELECT MAX(id) FROM watch_history WHERE episode_id = ?", (episode_id,)).fetchone()[0]
+
+
+def mark_here(conn, episode_id: int, played: bool) -> tuple[str, dict]:
+    """Played or unplayed inside PodBridge only, for an episode with no Pocket Casts match (as catch-up does)."""
+    before = _place(conn, episode_id)
+    with conn:
+        conn.execute("UPDATE episodes SET marked_played_at = ? WHERE id = ?",
+                     (utcnow() if played else None, episode_id))
+    return f"Marked {'played' if played else 'unplayed'} in PodBridge (no Pocket Casts match)", before
+
+
+def restore_played(conn, episode_id: int, before: dict, pocketcasts: PocketCastsClient | None) -> None:
+    """Undo set_played or mark_here: the old place, in Pocket Casts and here. Refuses if the episode has been
+    played on since."""
+    if not _lock.acquire(blocking=False):
+        raise SyncBusy("A sync is already running")
+    try:
+        ep = _episode(conn, episode_id)
+        if ep is None:
+            raise ValueError("That episode has gone.")
+        with conn:
+            if "left_status" in before:
+                if not _is_matched(ep) or pocketcasts is None:
+                    raise ValueError("It isn't matched to a Pocket Casts episode any more, so nothing was changed.")
+                if _place(conn, episode_id)["pocketcasts_status"] != before["left_status"]:
+                    raise ValueError("It's been played since, so it was left as it is.")
+                status = before["pocketcasts_status"] or PC_UNPLAYED
+                position = int(before["pocketcasts_position_secs"] or 0)
+                _write_state(conn, pocketcasts, ep, status, position)
+                conn.execute(f"UPDATE progress SET {', '.join(c + ' = ?' for c in PLACE_COLUMNS)} WHERE episode_id = ?",
+                             (*(before[c] for c in PLACE_COLUMNS), episode_id))
+                conn.execute("UPDATE pocketcasts_episodes SET playing_status = ?, played_up_to = ? WHERE uuid = ?",
+                             (status, position, ep["pocketcasts_episode_uuid"]))
+                if before["history_id"]:   # so the stats don't count it as finished
+                    conn.execute("DELETE FROM watch_history WHERE id = ? AND episode_id = ?",
+                                 (before["history_id"], episode_id))
+                _log_manual(conn, episode_id, "mark_played" if status == PC_PLAYED else "set_position",
+                            "Put back in Pocket Casts as it was (undo, by you)")
+            conn.execute("UPDATE episodes SET marked_played_at = ? WHERE id = ?",
+                         (before["marked_played_at"], episode_id))
     finally:
         _lock.release()

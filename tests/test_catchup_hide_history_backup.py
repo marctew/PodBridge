@@ -98,7 +98,7 @@ def test_catch_up_web_flow(app, authed):
                        follow_redirects=True).get_data(as_text=True)
     assert "Marking 2 episodes played" in html            # Peep (in progress) + Audio Only (older, unwatched)
     assert "Marked “Hidden Cache - Try Not to Peep” and everything older as played" in html
-    assert "↶ Undo" in html
+    assert "/undo" in html and "Undo</button>" in html
 
 
 # --- hidden episodes ---
@@ -124,9 +124,11 @@ def test_hide_web_flow(app, authed):
     authed.post("/episodes/3/hide", data={"csrf_token": csrf_from(page), "hidden": "1",
                                           "next": "/library/1/pc-podcast-bb"})
     show = authed.get("/library/1/pc-podcast-bb").get_data(as_text=True)
-    assert "Audio Only" not in show and "Hidden (1)" in show
+    assert "Audio Only” hidden." in show                     # the toast, once
+    show = authed.get("/library/1/pc-podcast-bb").get_data(as_text=True)
+    assert "Audio Only" not in show and "Hidden <b>1</b>" in show
     hidden = authed.get("/library/1/pc-podcast-bb?filter=hidden").get_data(as_text=True)
-    assert "Audio Only" in hidden and ">Unhide<" in hidden
+    assert "Audio Only" in hidden and "Unhide</button>" in hidden
     assert "Audio Only" not in authed.get("/episodes").get_data(as_text=True)
     assert "Audio Only" in authed.get("/episodes?filter=hidden").get_data(as_text=True)
 

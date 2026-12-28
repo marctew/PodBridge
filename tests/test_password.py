@@ -120,7 +120,7 @@ def test_signed_out_body_on_the_login_page_for_a_stale_session(client):
     login(client)
     with client.session_transaction() as s:
         s["gen"] = 99
-    assert 'class="signed-out"' in client.get("/login").get_data(as_text=True)
+    assert 'signed-out"' in client.get("/login").get_data(as_text=True)
 
 
 # --- changing it ---
@@ -187,7 +187,7 @@ def test_lockout_unchanged(client):
     for _ in range(auth.MAX_FAILURES):
         assert login(client, "wrong").status_code == 401
     r = login(client, PASSWORD)
-    assert r.status_code == 429 and "Too many attempts" in r.get_data(as_text=True)
+    assert r.status_code == 429 and "Too many wrong passwords. Try again in 15 minutes." in r.get_data(as_text=True)
 
 
 # --- /api/v1/ and /display/ unchanged ---

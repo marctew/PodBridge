@@ -1,72 +1,59 @@
 {% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_header %}
 {% block title %}Match episode{% endblock %}
 {% block content %}
-<p><a href="{{ back }}">← Back to the list</a></p>
-<h1>{{ episode.title }}</h1>
-<p class="muted">
-  {{ episode.source_label }} ·
-  {% if episode.published_at %}published {{ episode.published_at | localtime }}{% else %}publish date not fetched yet{% endif %}
-  · {{ episode.duration_secs | hms }}
-  · {% if episode.match_method == 'none' %}{% if episode.match_locked %}marked as no match{% else %}unmatched{% endif %}
-    {% else %}matched ({{ episode.match_method.replace('_', ' ') }}){% endif %}
-</p>
-
-<div class="row actions">
-  {% if episode.match_method != 'none' or not episode.match_locked %}
-  <form method="post">
+<p class="crumbs small muted"><a href="{{ back }}">{{ icon('chevron-left', 'icon-sm') }}Back</a></p>
+{% set state = ('marked as no match' if episode.match_locked else 'unmatched') if episode.match_method == 'none' else 'matched (' ~ episode.match_method.replace('_', ' ') ~ ')' %}
+{% call page_header(episode.title, episode.source_label ~ ' · ' ~ (('published ' ~ (episode.published_at | localtime)) if episode.published_at else 'publish date not fetched yet') ~ ' · ' ~ (episode.duration_secs | hms) ~ ' · ' ~ state) %}
+  <form method="post" class="row">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="next" value="{{ back }}">
-    <button type="submit" name="action" value="unlink" class="secondary">
-      {{ 'Unlink' if episode.match_method != 'none' else 'Mark as no match' }}
-    </button>
+    {% if episode.match_method != 'none' or not episode.match_locked %}
+    <button type="submit" name="action" value="unlink" class="btn btn-ghost">{{ 'Unlink' if episode.match_method != 'none' else 'Mark as no match' }}</button>
+    {% else %}
+    <button type="submit" name="action" value="allow_auto" class="btn btn-ghost">Allow auto-matching again</button>
+    {% endif %}
   </form>
-  {% endif %}
-  {% if episode.match_method == 'none' and episode.match_locked %}
-  <form method="post">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <input type="hidden" name="next" value="{{ back }}">
-    <button type="submit" name="action" value="allow_auto" class="secondary">Allow auto-matching again</button>
-  </form>
-  {% endif %}
-</div>
+{% endcall %}
 
-<section class="card table-card">
-  <h2>Pocket Casts episodes</h2>
-  {% if candidates %}
-  <p class="muted">{{ 'Closest publish date first' if episode.published_at else 'Most similar title first' }}.
-    Episodes already matched elsewhere are listed last.</p>
-  <div class="filter-bar">
-    <label for="candidate-filter" class="sr-only">Filter Pocket Casts episodes</label>
-    <input id="candidate-filter" type="search" placeholder="Filter by title, e.g. putney" autocomplete="off">
-    <span id="candidate-count" class="muted" aria-live="polite">{{ candidates | length }} episodes</span>
+<section class="card">
+  <div class="du-card-head">
+    <div><h2 class="h2">Pocket Casts episodes</h2>
+    {% if candidates %}<p class="small muted">{{ 'Closest publish date first' if episode.published_at else 'Most similar title first' }}, ones matched elsewhere last</p>{% endif %}</div>
+    {% if candidates %}
+    <div class="row filter-bar">
+      <label for="candidate-filter" class="sr-only">Filter Pocket Casts episodes</label>
+      <input id="candidate-filter" type="search" class="input" placeholder="Filter by title, e.g. putney" autocomplete="off">
+      <span id="candidate-count" class="small muted" aria-live="polite">{{ candidates | length }} episodes</span>
+    </div>
+    {% endif %}
   </div>
-  <div class="table-wrap scroll-fade">
-    <table id="candidates" class="stack">
-      <thead><tr><th>Title</th><th>Published</th><th class="num">Length</th><th></th></tr></thead>
+  {% if candidates %}
+  <div class="scroll-x scroll-fade">
+    <table id="candidates" class="table card-table">
+      <thead><tr><th>Title</th><th>Published</th><th class="right">Length</th><th></th></tr></thead>
       <tbody>
       {% for c in candidates %}
         <tr {% if c.uuid == episode.pocketcasts_episode_uuid %}class="current"{% endif %}
             data-search="{{ (c.title ~ ' ' ~ (c.podcast_title or '')) | lower }}">
-          <td class="cell-title">{{ c.title }}{% if several_podcasts %}<span class="muted match-podcast">{{ c.podcast_title or c.podcast_uuid[:8] }}</span>{% endif %}</td>
+          <td class="cell-title">{{ c.title }}{% if several_podcasts %}<div class="small muted">{{ c.podcast_title or c.podcast_uuid[:8] }}</div>{% endif %}</td>
           <td class="nowrap" data-label="Published">{{ c.published_at | localtime(date_only=True) }}</td>
-          <td class="num" data-label="Length">{{ c.duration_secs | hms }}</td>
-          <td class="nowrap wrap-mobile cell-actions">
-            {% if c.uuid == episode.pocketcasts_episode_uuid %}<span class="badge badge-ok">Current</span>
-            {% elif c.taken_by_id %}
-              <span class="muted">Matched to “{{ c.taken_by_title }}”</span>
-              <form method="post" class="inline-form" onsubmit="return confirm(this.dataset.confirm)"
-                    data-confirm="Unmatch “{{ c.taken_by_title }}” and match this episode here instead?">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="next" value="{{ back }}">
-                <input type="hidden" name="uuid" value="{{ c.uuid }}">
-                <button type="submit" name="action" value="take_over" class="link accent">Move here</button>
-              </form>
+          <td class="num right" data-label="Length">{{ c.duration_secs | hms }}</td>
+          <td class="cell-actions">
+            {% if c.uuid == episode.pocketcasts_episode_uuid %}<span class="badge-success">Current</span>
             {% else %}
+              {% if c.taken_by_id %}<div class="small muted">Matched to “{{ c.taken_by_title }}”</div>{% endif %}
               <form method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="next" value="{{ back }}">
                 <input type="hidden" name="uuid" value="{{ c.uuid }}">
-                <button type="submit" class="link accent">Use this</button>
+                {% if c.taken_by_id %}
+                <button type="submit" name="action" value="take_over" class="btn btn-ghost btn-sm" data-confirm-yes="Move here"
+                        data-confirm="Unmatch “{{ c.taken_by_title }}” and match this episode here instead?">Move here</button>
+                {% else %}
+                <button type="submit" class="btn btn-ghost btn-sm">Use this</button>
+                {% endif %}
               </form>
             {% endif %}
           </td>
@@ -75,32 +62,9 @@
       </tbody>
     </table>
   </div>
-  <p id="candidate-empty" class="muted" hidden>No episodes match that filter.</p>
-  <script>
-    (function () {
-      const input = document.getElementById("candidate-filter");
-      const rows = Array.from(document.querySelectorAll("#candidates tbody tr"));
-      const count = document.getElementById("candidate-count");
-      const empty = document.getElementById("candidate-empty");
-      // Fold accents, curly quotes and dashes so "pierres" finds "Pierre’s".
-      const fold = (s) => s.normalize("NFKD").replace(/[̀-ͯ]/g, "")
-                           .replace(/[‘’“”'"]/g, "").replace(/[–—]/g, "-").toLowerCase();
-      rows.forEach((row) => { row.dataset.search = fold(row.dataset.search || ""); });
-      input.addEventListener("input", () => {
-        const words = fold(input.value).split(/\s+/).filter(Boolean);
-        let shown = 0;
-        rows.forEach((row) => {
-          const hit = words.every((w) => row.dataset.search.includes(w));
-          row.hidden = !hit;
-          if (hit) shown += 1;
-        });
-        count.textContent = words.length ? `${shown} of ${rows.length} episodes` : `${rows.length} episodes`;
-        empty.hidden = shown > 0;
-      });
-    })();
-  </script>
+  <p id="candidate-empty" class="next-none muted" hidden>No episodes match that filter.</p>
   {% else %}
-    <p class="muted">No Pocket Casts episodes loaded for this source. Link a podcast on the Sources page, then press “Refresh”.</p>
+    <p class="next-none muted">No Pocket Casts episodes loaded for this source. Link a podcast on the Sources page, then press Refresh on Matching.</p>
   {% endif %}
 </section>
 {% endblock %}

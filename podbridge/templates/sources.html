@@ -1,49 +1,52 @@
 {% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_header %}
 {% block title %}Sources{% endblock %}
 {% block content %}
-<h1>Sources</h1>
+{{ page_header("Sources", "Where your progress is read from, and the podcast each one feeds") }}
 
-<section class="card table-card">
-  <div class="table-wrap scroll-fade">
-    <table class="stack">
-      <thead><tr><th>Source</th><th class="num">Episodes</th><th class="num">Matched</th><th>Pocket Casts podcast</th><th></th></tr></thead>
+<div class="stack-lg">
+<section class="card">
+  <div class="scroll-x scroll-fade">
+    <table class="table card-table">
+      <thead><tr><th>Source</th><th class="right">Episodes</th><th class="right">Matched</th><th>Pocket Casts podcast</th><th></th></tr></thead>
       <tbody>
       {% for s in sources %}
-        <tr {% if not s.enabled %}class="disabled"{% endif %}>
+        <tr{% if not s.enabled %} class="off"{% endif %}>
           <td class="cell-title">
             <details class="rename">
-              <summary title="Rename">{{ s.label }}</summary>
-              <form method="post" action="{{ url_for('main.rename_source', source_id=s.id) }}" class="row">
+              <summary title="Rename">{{ s.label }}{{ icon("pencil", "icon-sm") }}</summary>
+              <form method="post" action="{{ url_for('main.rename_source', source_id=s.id) }}" class="rename-form">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input name="label" type="text" value="{{ s.label }}" aria-label="Name" maxlength="120" required>
-                <button type="submit" class="secondary">Rename</button>
+                <input name="label" type="text" class="input" value="{{ s.label }}" aria-label="Name" maxlength="120" required>
+                <button type="submit" class="btn btn-ghost btn-sm">Rename</button>
               </form>
             </details>
-            <div class="source-sub">
+            <div class="small muted">
               {% if s.kind == 'youtube' %}YouTube {{ 'channel' if s.campaign_id.startswith('UC') else 'playlist' }}
               {% elif s.collection_id %}Collection <span class="mono">{{ s.collection_id }}</span>
               {% else %}All posts{% endif %}
-              <span class="mono source-id">{{ s.campaign_id }}</span>
+              <span class="mono faint source-id">{{ s.campaign_id }}</span>
             </div>
             {% if s.kind != 'youtube' and s.collection_id %}
-              <form method="post" action="{{ url_for('main.widen_source_route', source_id=s.id) }}" class="inline-form">
+              <form method="post" action="{{ url_for('main.widen_source_route', source_id=s.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" class="link accent" title="Include every post in this campaign, keeping existing matches">Widen to all posts</button>
+                <button type="submit" class="btn btn-ghost btn-sm" title="Include every post in this campaign, keeping existing matches">Widen to all posts</button>
               </form>
             {% endif %}
           </td>
-          <td class="num" data-label="Episodes">{{ s.episode_count }}</td>
-          <td class="num" data-label="Matched">{{ s.matched_count }}</td>
+          <td class="num right" data-label="Episodes">{{ s.episode_count }}</td>
+          <td class="num right" data-label="Matched">{{ s.matched_count }}</td>
           <td class="cell-podcast" data-label="Pocket Casts">
             <span>{% if s.pocketcasts_podcast_uuid %}{{ s.podcast_names or 'Linked' }} ·
               <a href="{{ url_for('main.link_source_form', source_id=s.id) }}">Change</a>
             {% else %}<a href="{{ url_for('main.link_source_form', source_id=s.id) }}">Link podcast</a>{% endif %}</span>
           </td>
           <td class="cell-actions">
-            <a href="{{ url_for('main.source_rules', source_id=s.id) }}" class="rules-link">Hide rules{% if s.rule_count %} ({{ s.rule_count }}){% endif %}</a>
+            <a href="{{ url_for('main.source_rules', source_id=s.id) }}" class="btn btn-ghost btn-sm">Hide rules{% if s.rule_count %} ({{ s.rule_count }}){% endif %}</a>
             <form method="post" action="{{ url_for('main.toggle_source', source_id=s.id) }}">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <button type="submit" class="link">{{ 'Disable' if s.enabled else 'Enable' }}</button>
+              <button type="submit" class="btn btn-ghost btn-sm">{{ 'Disable' if s.enabled else 'Enable' }}</button>
             </form>
           </td>
         </tr>
@@ -53,18 +56,18 @@
   </div>
 </section>
 
-<section class="card">
-  <h2>Add a YouTube channel or playlist</h2>
-  <form method="post" action="{{ url_for('main.add_youtube_source') }}" class="row">
+<section class="card card-pad stack">
+  <h2 class="h2">Add a YouTube channel or playlist</h2>
+  <form method="post" action="{{ url_for('main.add_youtube_source') }}" class="form-row">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="field grow">
-      <label for="channel">Channel handle or URL, or playlist URL</label>
-      <input id="channel" name="channel" type="text" placeholder="@TheNewsAgents" required>
+    <div>
+      <label class="label" for="channel">Channel handle or URL, or playlist URL</label>
+      <input id="channel" name="channel" type="text" class="input" placeholder="@TheNewsAgents" required>
     </div>
-    <button type="submit" class="secondary">Add</button>
+    <button type="submit" class="btn btn-ghost">Add</button>
   </form>
   {% if missing_dates or backfill.running %}
-  <form method="post" action="{{ url_for('main.fetch_youtube_dates') }}" class="row backfill">
+  <form method="post" action="{{ url_for('main.fetch_youtube_dates') }}" class="row">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     {% if backfill.running %}
       <span class="muted">Fetching YouTube publish dates in the background… {{ missing_dates }} still missing.
@@ -72,35 +75,34 @@
     {% else %}
       <span class="muted">{{ missing_dates }} YouTube episode{{ '' if missing_dates == 1 else 's' }} without a publish date yet.
         Scheduled syncs fetch them automatically.</span>
-      <button type="submit" class="secondary">Fetch missing dates now</button>
+      <button type="submit" class="btn btn-ghost">Fetch missing dates now</button>
     {% endif %}
   </form>
   {% endif %}
-  {% if backfill.error %}<p class="flash flash-error">Last date fetch stopped: {{ backfill.error }}</p>{% endif %}
-  <p class="muted">Uses your YouTube watch history (cookies in Settings). Positions come from the red progress bar, so they're
+  {% if backfill.error %}<p class="text-danger">Last date fetch stopped: {{ backfill.error }}</p>{% endif %}
+  <p class="hint">Uses your YouTube watch history (cookies in Settings). Positions come from the red progress bar, so they're
     accurate to about 1%. If the podcast has inserted ads, its timeline may not line up exactly with the video.</p>
 </section>
 
-<section class="card">
-  <h2>Add a Patreon source</h2>
-  <form method="get" class="row">
-    <div class="field grow">
-      <label for="campaign_id">Patreon campaign ID</label>
-      <input id="campaign_id" name="campaign_id" type="text" inputmode="numeric" value="{{ campaign_id }}" required>
+<section class="card card-pad stack">
+  <h2 class="h2">Add a Patreon source</h2>
+  <form method="get" class="form-row">
+    <div>
+      <label class="label" for="campaign_id">Patreon campaign ID</label>
+      <input id="campaign_id" name="campaign_id" type="text" class="input" inputmode="numeric" value="{{ campaign_id }}" required>
     </div>
-    <button type="submit" class="secondary">Load collections</button>
+    <button type="submit" class="btn btn-ghost">Load collections</button>
   </form>
 
   {% if collections is not none %}
-    <form method="post" action="{{ url_for('main.add_source') }}">
+    <form method="post" action="{{ url_for('main.add_source') }}" class="stack">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <input type="hidden" name="campaign_id" value="{{ campaign_id }}">
       {%- set all_title = campaign_name or "All posts" %}
       <input type="hidden" name="default_label" id="default_label" value="{{ all_title }}">
       <div class="field">
-        <label for="collection_id">Covers</label>
-        <select id="collection_id" name="collection_id"
-                onchange="var t = this.selectedOptions[0].dataset.title; document.getElementById('label').placeholder = t; document.getElementById('default_label').value = t;">
+        <label class="label" for="collection_id">Covers</label>
+        <select id="collection_id" name="collection_id" class="input">
           <option value="all" data-title="{{ all_title }}">All posts in the campaign (recommended)</option>
           {% for c in collections %}
             <option value="{{ c.collection_id }}" data-title="{{ campaign_name ~ ': ' ~ c.title if campaign_name else c.title }}">Collection: {{ c.title }}{% if c.num_posts is not none %} ({{ c.num_posts }} posts){% endif %}</option>
@@ -108,11 +110,12 @@
         </select>
       </div>
       <div class="field">
-        <label for="label">Label</label>
-        <input id="label" name="label" type="text" placeholder="{{ all_title }}">
+        <label class="label" for="label">Label</label>
+        <input id="label" name="label" type="text" class="input" placeholder="{{ all_title }}">
       </div>
-      <button type="submit">Add source</button>
+      <button type="submit" class="btn btn-primary">Add source</button>
     </form>
   {% endif %}
 </section>
+</div>
 {% endblock %}

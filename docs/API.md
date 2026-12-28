@@ -59,6 +59,7 @@ Every feed answers `{"feed", "title", "items", "next_cursor", "generated_at", "r
 
 | Feed | What | Order | `at` | `refresh_s` |
 |---|---|---|---|---|
+| `next` | Home's Next list: part-played, then My List, then the next of each show you follow, each once. `minutes` (a whole number above 0) keeps only what you could finish in that time. `meta.why` is `started`, `list` or `follows`; `meta.left_secs` is what's left, missing when the length isn't known | what to play first | last watched, or published | 120 |
 | `continue` | Continue watching: episodes in progress with somewhere to resume | last watched first | when last watched | 120 |
 | `new` | Every episode, newest published first, whatever its state | published, newest first | published | 600 |
 | `up_next` | For each show you've watched, the next unwatched episode | most recently active show first | published | 600 |

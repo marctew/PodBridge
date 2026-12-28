@@ -1,9 +1,12 @@
 {% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_header %}
 {% block title %}Link podcasts{% endblock %}
 {% block content %}
-<p><a href="{{ url_for('main.sources') }}">← Sources</a></p>
-<h1>Link {{ source.label }}</h1>
-<section class="card">
+<p class="crumbs small muted"><a href="{{ url_for('main.sources') }}">{{ icon('chevron-left', 'icon-sm') }}Sources</a></p>
+{{ page_header("Link podcasts", source.label) }}
+<div class="du-settings">
+<section class="card card-pad stack">
   <p class="muted">
     Tick the Pocket Casts podcast{{ 's' if source.kind == 'youtube' else '' }} this
     {{ ('channel' if source.campaign_id.startswith('UC') else 'playlist') if source.kind == 'youtube' else 'source' }} feeds.
@@ -16,12 +19,12 @@
     Unticking a podcast clears matches into it; other matches are kept.
   </p>
   {% if podcasts %}
-  <form method="post">
+  <form method="post" class="stack">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <fieldset class="podcast-list">
       <legend class="sr-only">Podcasts</legend>
       {% for p in podcasts %}
-        <label class="podcast-option">
+        <label class="check podcast-option">
           <input type="checkbox" name="podcast_uuid" value="{{ p.uuid }}" {% if p.uuid in linked %}checked{% endif %}>
           <span>{{ p.title }}{% if p.feed_host == 'www.patreon.com' %} <span class="muted">(Patreon feed)</span>{% endif %}
             {% if p.author %}<span class="muted">· {{ p.author }}</span>{% endif %}</span>
@@ -29,10 +32,11 @@
         </label>
       {% endfor %}
     </fieldset>
-    <button type="submit">Save</button>
+    <button type="submit" class="btn btn-primary">Save</button>
   </form>
   {% else %}
     <p>No subscriptions found in your Pocket Casts account.</p>
   {% endif %}
 </section>
+</div>
 {% endblock %}

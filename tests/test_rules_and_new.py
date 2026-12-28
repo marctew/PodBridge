@@ -109,7 +109,7 @@ def test_rules_page(app, authed):
     html = authed.post("/sources/1/rules", data={"csrf_token": csrf_from(page), "kind": "title_contains",
                                                  "value": "audio"}, follow_redirects=True).get_data(as_text=True)
     assert "hid 1 episode." in html
-    assert "hiding 1 episode" in html
+    assert "Hiding 1 episode" in html
     assert "Hide rules (1)" in authed.get("/sources").get_data(as_text=True)
     bad = authed.post("/sources/1/rules", data={"csrf_token": csrf_from(page), "kind": "shorter_than",
                                                 "value": "lots"}, follow_redirects=True).get_data(as_text=True)

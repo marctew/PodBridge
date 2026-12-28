@@ -1,0 +1,14 @@
+{#- PodBridge's copy of Design Uniformity's partials/sidebar_foot.html (spec 7.15), including the CSP-safe
+    shell/theme_switch.html in place of DU's (inline script). Same markup otherwise: keep in step with DU's. -#}
+{%- from "macros/icons.html" import icon -%}
+<div class="sidebar-foot">
+  {% if signout_url %}
+  <form method="post" action="{{ signout_url }}">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <button type="submit" class="nav-link">{{ icon('logout', 'icon') }}Sign out</button>
+  </form>
+  {% endif %}
+  {% include "shell/theme_switch.html" %}
+  {% set sha = app_sha() if app_sha is defined else '' %}
+  <a href="{{ about_url or '/about' }}" class="version-link">{% if app_version %}v{{ app_version }}{% if sha %} · {{ sha }}{% endif %} · {% endif %}About</a>
+</div>

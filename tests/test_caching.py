@@ -4,6 +4,7 @@ carries ?v=<mtime>, so a deploy's CSS and JS show at once, through the tunnel as
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from podbridge import __version__
 
@@ -43,7 +44,8 @@ def test_bottom_nav_more_is_the_shared_markup(authed):
     assert "more-menu" not in html
     more = html[html.index('class="menu-wrap nav-more"'):]
     assert '<summary class="active">' in more                     # Settings is inside More
-    assert 'document.querySelector(".nav-more")' in html          # closes on a tap outside, or Escape
+    script = (Path(__file__).parent.parent / "podbridge" / "static" / "podbridge.js").read_text(encoding="utf-8")
+    assert "details.nav-more[open]" in script                     # closes on a tap outside, or Escape
 
 
 def _every_plain_get(app):

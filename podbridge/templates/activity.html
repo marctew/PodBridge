@@ -1,44 +1,47 @@
 {% extends "base.html" %}
+{% from "macros/icons.html" import icon %}
+{% from "macros/ui.html" import page_header, empty_state %}
 {% block title %}Activity{% endblock %}
 {% block content %}
-<div class="page-head">
-  <h1>Activity</h1>
+{% set when = ('Every ' ~ interval ~ ' minutes, next at ' ~ (next_run | localtime)[-5:]) if next_run else ('Every ' ~ interval ~ ' minutes') if scheduler_on else 'Automatic syncing is off' %}
+{% call page_header("Activity", when) %}
+  <a class="btn btn-ghost" href="{{ url_for('main.history_page') }}">{{ icon('history', 'icon-sm') }}History</a>
   <form method="post" action="{{ url_for('main.sync_now') }}">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
     <input type="hidden" name="next" value="{{ url_for('main.activity') }}">
-    <button type="submit">Sync now</button>
+    <button type="submit" class="btn btn-primary" title="Restarts the {{ interval }}-minute countdown">{{ icon('refresh', 'icon-sm') }}Sync now</button>
   </form>
-</div>
+{% endcall %}
 
 {% set action_labels = {'set_position': 'Set position', 'mark_played': 'Mark played', 'skipped_behind': 'Skipped: not ahead',
                         'skipped_played': 'Skipped: already played', 'skipped_unchanged': 'Skipped: unchanged', 'no_match': 'No match'} %}
+{% set tones = {'ok': 'success', 'running': 'warning'} %}
 {% if runs %}
 <section class="card runs">
   {% for run in runs %}
     {% set evs = events[run.id] %}
     <details {% if loop.first and evs %}open{% endif %}>
       <summary>
-        <span class="nowrap">{{ run.started_at | localtime }}</span>
-        <span class="badge run-badge run-{{ run.status }}">{{ run.status }}</span>
-        <span class="muted">{{ run.tier }}{% if run.dry_run %} · dry run{% endif %}</span>
-        <span class="run-counts">{{ run.episodes_checked }} checked · {{ run.episodes_updated }} written · {{ evs | length }} event{{ '' if evs | length == 1 else 's' }}</span>
+        <span class="tabular">{{ run.started_at | localtime }}</span>
+        <span class="badge-{{ tones.get(run.status, 'danger') }}">{{ run.status }}</span>
+        <span class="small muted">{{ run.tier }}{% if run.dry_run %} · dry run{% endif %}</span>
+        <span class="run-counts small muted">{{ run.episodes_checked }} checked · {{ run.episodes_updated }} written · {{ evs | length }} event{{ '' if evs | length == 1 else 's' }}</span>
       </summary>
-      {% if run.error %}<p class="flash flash-error">{{ run.error }}</p>{% endif %}
+      {% if run.error %}<p class="run-note text-danger">{{ run.error }}</p>{% endif %}
       {% if evs %}
-      <ul class="events">
+      <ul class="du-rows">
         {% for ev in evs %}
-          <li><span class="event-action ev-{{ ev.action }}">{{ action_labels.get(ev.action, ev.action) }}</span>
-              <span>{{ ev.title or 'Deleted episode' }}</span>
-              <span class="muted">{{ ev.detail }}</span></li>
+          <li class="du-row"><div class="du-row-main"><div>{{ ev.title or 'Deleted episode' }}</div>
+            <div class="du-row-sub"><span class="{{ {'set_position': 'text-success', 'mark_played': 'text-success', 'no_match': 'text-warning'}.get(ev.action, '') }}">{{ action_labels.get(ev.action, ev.action) }}</span> · {{ ev.detail }}</div></div></li>
         {% endfor %}
       </ul>
       {% elif not run.error %}
-        <p class="muted">Nothing changed on Patreon since the last run.</p>
+        <p class="run-note muted">Nothing changed since the last run.</p>
       {% endif %}
     </details>
   {% endfor %}
 </section>
 {% else %}
-  <p class="muted">No sync runs yet. Press “Sync now”, or wait for the scheduler.</p>
+  {{ empty_state("No syncs yet", "Press Sync now, or wait for the next automatic one.", "activity") }}
 {% endif %}
 {% endblock %}

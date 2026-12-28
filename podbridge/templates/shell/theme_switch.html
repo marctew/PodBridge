@@ -1,0 +1,8 @@
+{#- PodBridge's copy of Design Uniformity's partials/theme_switch.html without the inline onclick and <script>,
+    which the CSP (script-src 'self') forbids: static/theme-head.js wires the buttons. Keep in step with DU's. -#}
+{%- from "macros/icons.html" import icon -%}
+<div class="segmented theme-switch" role="radiogroup" aria-label="Theme">
+  {% for value, label, glyph in [('light', 'Light', 'sun'), ('dark', 'Dark', 'moon'), ('system', 'System', 'monitor')] %}
+  <button type="button" role="radio" title="{{ label }}" aria-label="{{ label }} theme" data-theme-set="{{ value }}">{{ icon(glyph, 'icon-sm') }}</button>
+  {% endfor %}
+</div>

@@ -109,7 +109,7 @@ def test_sync_one_episode_respects_dry_run(env):
 def test_mark_played_and_unplayed(env):
     conn, _ = env
     pc = fake_pocketcasts()
-    assert "played" in set_played(conn, episode_id(conn, PEEP), True, pc)
+    assert "played" in set_played(conn, episode_id(conn, PEEP), True, pc)[0]
     assert pc.updates[-1] == ("pc-ep-peep", "pc-podcast-bb", 2838, 2838, 3)
     assert pc_state(conn, PEEP) == (3, 2838.0)
     set_played(conn, episode_id(conn, PEEP), False, pc)
@@ -151,7 +151,7 @@ def test_unmatched_episode_cannot_be_marked(env):
 def test_pages_show_tools_search_and_up_next(app, authed):
     setup_library(app, authed)
     show = authed.get("/library/1/pc-podcast-bb").get_data(as_text=True)
-    assert "↻ Sync now" in show and "✓ Mark played" in show and "Mark unplayed" in show
+    assert "Sync now</button>" in show and "Mark played</button>" in show and "Mark unplayed</button>" in show
     results = authed.get("/library?q=pierre").get_data(as_text=True)
     assert "Hidden Cache - Where" in results and "Try Not to Peep" not in results
 
@@ -163,7 +163,7 @@ def test_mark_played_route_returns_to_the_episode(app, authed):
     response = authed.post("/episodes/1/played", data={"csrf_token": csrf_from(page), "played": "1",
                                                        "next": "/library/1/pc-podcast-bb#episode-1"})
     assert response.headers["Location"] == "/library/1/pc-podcast-bb#episode-1"
-    assert "Marked played in Pocket Casts" in authed.get("/library/1/pc-podcast-bb").get_data(as_text=True)
+    assert "marked as played." in authed.get("/library/1/pc-podcast-bb").get_data(as_text=True)
 
 
 def test_sync_now_route(app, authed):

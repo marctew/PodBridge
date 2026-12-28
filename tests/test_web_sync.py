@@ -71,7 +71,7 @@ def test_manual_sync_restarts_countdown(scheduled_app):
 
     remaining = scheduler.get_job(JOB_ID).next_run_time - datetime.now(timezone.utc)
     assert timedelta(minutes=14) < remaining <= timedelta(minutes=15)
-    assert "Next run" in client.get("/").get_data(as_text=True)
+    assert "Every 15 minutes, next at " in client.get("/activity").get_data(as_text=True)
 
 
 def test_interval_change_reschedules(scheduled_app):

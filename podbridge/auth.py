@@ -1,4 +1,4 @@
-"""Single-password login, CSRF tokens and a simple failed-login lockout (Design Uniformity APP-STANDARD 4).
+"""Single-password login (Design Uniformity APP-STANDARD 4). The lockout, CSRF tokens and safe_next are du_web's.
 
 The password is stored only as a hash, in the database's one-row `auth` table, with a generation number
 that every signed-in session carries: changing the password (Settings, or `python -m podbridge
@@ -17,21 +17,17 @@ always stays. Pocket ID never signs anyone in before a password is set.
 
 from __future__ import annotations
 
-import hmac
 import json
-import secrets
 import sqlite3
-import time
-from collections import deque
-from urllib.parse import urlsplit
 
 from flask import (
     Blueprint, Flask, abort, current_app, flash, redirect, render_template, request, session, url_for,
 )
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import du_auth
+from . import du_auth, du_web
 from .db import connect, get_db, utcnow
+from .du_web import client_addr, csrf_ok, csrf_token, safe_next
 
 bp = Blueprint("auth", __name__)
 
@@ -40,8 +36,7 @@ bp = Blueprint("auth", __name__)
 PUBLIC_ENDPOINTS = frozenset({"auth.login", "auth.setup_needed", "main.healthz", "static", "main.old_icon"}) \
     | du_auth.OPEN_ENDPOINTS
 OWNER = {"id": "owner", "name": "PodBridge"}   # the one person a single-password app has (APP-STANDARD 14)
-MAX_FAILURES = 10
-FAILURE_WINDOW_SECS = 15 * 60
+MAX_FAILURES = 5
 MIN_LENGTH = 12
 SET_PASSWORD_COMMAND = "sudo -u podbridge /opt/podbridge/.venv/bin/python -m podbridge set-password"
 
@@ -132,41 +127,10 @@ def clear_sso_subs(conn: sqlite3.Connection) -> None:
 
 # --- CSRF ---
 
-def csrf_token() -> str:
-    token = session.get("csrf")
-    if not token:
-        token = session["csrf"] = secrets.token_urlsafe(32)
-    return token
-
-
 def _check_csrf() -> None:
-    # Forms send it as a field; JSON calls (the Design system card) as the X-CSRF-Token header.
+    # Forms send it as a field; the page scripts and the Design system card as the X-CSRF-Token header.
     if not csrf_ok():
         abort(400, "Invalid or missing CSRF token. Reload the page and try again.")
-
-
-def csrf_ok() -> bool:
-    """_check_csrf's verdict without aborting, for du_auth."""
-    sent = request.form.get("csrf_token", "") or request.headers.get("X-CSRF-Token", "")
-    expected = session.get("csrf", "")
-    # Bytes, not str: compare_digest raises TypeError on a non-ASCII str, which was a 500 (DU v1.31).
-    return bool(expected) and hmac.compare_digest(str(sent).encode(), str(expected).encode())
-
-
-def safe_next(target: str | None) -> str:
-    """A path on this site, else the dashboard (APP-STANDARD 14, DU v1.31). Browsers and Werkzeug strip tabs
-    and newlines, so "/<tab>/evil" would become "//evil": any control character or backslash is refused
-    outright, and so is anything with a scheme or a host."""
-    home = url_for("main.dashboard")
-    if not target or any(ord(c) < 32 or ord(c) == 127 or c == "\\" for c in target):
-        return home
-    try:
-        parts = urlsplit(target)
-    except ValueError:
-        return home
-    if parts.scheme or parts.netloc or not target.startswith("/") or target.startswith("//"):
-        return home
-    return target
 
 
 # --- the session ---
@@ -187,30 +151,14 @@ def sign_in(person: dict = OWNER) -> None:
 
 # --- lockout ---
 
-def from_tunnel_peer() -> bool:
-    """The TCP peer is cloudflared itself (ProxyFix trusts no X-Forwarded-For, so remote_addr is the real peer)."""
-    return (request.remote_addr or "") == current_app.config["PODBRIDGE"].tunnel_peer
+def lockout() -> du_web.Lockout:
+    """Five wrong passwords in 15 minutes lock an address for 15 (APP-STANDARD 4), counted by the real one: the
+    tunnel visitor's CF-Connecting-IP only when cloudflared itself is the peer (APP-STANDARD 9)."""
+    return current_app.extensions["login_lockout"]
 
 
-def client_addr() -> str:
-    """Whom to count wrong passwords against (APP-STANDARD 9): the tunnel visitor's CF-Connecting-IP when the
-    request came from cloudflared, otherwise the TCP peer. A LAN client sending its own CF-Connecting-IP is still
-    counted by its real address, so changing the header doesn't reset the count."""
-    if from_tunnel_peer():
-        return request.headers.get("CF-Connecting-IP") or request.remote_addr or "unknown"
-    return request.remote_addr or "unknown"
-
-
-def _failures() -> dict[str, deque[float]]:
-    return current_app.extensions.setdefault("login_failures", {})
-
-
-def _recent_failures(ip: str) -> deque[float]:
-    attempts = _failures().setdefault(ip, deque())
-    cutoff = time.monotonic() - FAILURE_WINDOW_SECS
-    while attempts and attempts[0] < cutoff:
-        attempts.popleft()
-    return attempts
+def _on_lock(addr: str) -> None:
+    current_app.logger.warning("sign-in locked for 15 minutes after %s wrong passwords from %s", MAX_FAILURES, addr)
 
 
 # --- the check on every request ---
@@ -243,18 +191,13 @@ def login():
     if request.method == "GET":
         return render_template("login.html", next=nxt)
 
-    ip = client_addr()
-    attempts = _recent_failures(ip)
-    if len(attempts) >= MAX_FAILURES:
-        return render_template("login.html", next=nxt, error="Too many attempts. Try again in 15 minutes."), 429
-
-    if check_password(request.form.get("password", "")):
-        _failures().pop(ip, None)
+    with lockout().attempt(client_addr(current_app.config["PODBRIDGE"].tunnel_peer)) as attempt:
+        if attempt.wait:
+            return render_template("login.html", next=nxt, error=du_web.too_many(attempt.wait)), 429
+        attempt.right = check_password(request.form.get("password", ""))
+    if attempt.right:
         sign_in()
         return redirect(safe_next(nxt))
-
-    attempts.append(time.monotonic())
-    time.sleep(current_app.config["PODBRIDGE"].login_failure_delay)
     return render_template("login.html", next=nxt, error="Wrong password."), 401
 
 
@@ -334,6 +277,8 @@ def init_app(app: Flask) -> None:
             app.logger.info("Stored a hash of APP_PASSWORD; from now on APP_PASSWORD is ignored")
     finally:
         conn.close()
+    app.extensions["login_lockout"] = du_web.Lockout(
+        tries=MAX_FAILURES, delay=app.config["PODBRIDGE"].login_failure_delay, on_lock=_on_lock)
     app.before_request(_require_login)
     app.jinja_env.globals["csrf_token"] = csrf_token
     app.jinja_env.globals["is_signed_in"] = signed_in

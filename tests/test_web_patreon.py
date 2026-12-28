@@ -24,7 +24,7 @@ def test_save_and_test_reports_valid_session(app, authed):
     html = post(authed, "/settings", page="/settings", action="test_patreon", sync_interval_minutes="15",
                 patreon_session_id="abc123").get_data(as_text=True)
     assert "Patreon session is valid." in html
-    assert "badge-ok" in html
+    assert "badge-success" in html
     assert authed.get("/healthz").get_json()["patreon_session_valid"] is True
 
 

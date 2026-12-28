@@ -8,7 +8,7 @@
     {% for it in page["items"] %}
     <li class="pbd-tile">
       <div class="pbd-art">
-        {% if it.image %}<img src="{{ page.img(it.image) }}" alt="" loading="lazy" onerror="this.remove()">{% endif %}
+        {% if it.image %}<img src="{{ page.img(it.image) }}" alt="" loading="lazy">{% endif %}
         <div class="pbd-bar"><span style="width: {{ it.meta.progress_pct | default(0) }}%"></span></div>
       </div>
       <div class="pbd-name">{{ it.title }}</div>

@@ -5,7 +5,7 @@ from flask import request
 import dataclasses
 
 from podbridge import create_app
-from podbridge.auth import MAX_FAILURES, _failures
+from podbridge.auth import MAX_FAILURES, lockout
 from podbridge.config import Config
 
 from conftest import csrf_from
@@ -33,7 +33,7 @@ def test_wrong_password_through_the_tunnel_counts_against_the_visitor(app):
         r = c.post("/login", data={"password": "nope", "csrf_token": token}, environ_base={"REMOTE_ADDR": "192.168.4.122"},
                    headers={"CF-Connecting-IP": "203.0.113.9"})
         assert r.status_code == 401
-        fails = _failures()
+        fails = lockout()._failed
         assert len(fails.get("203.0.113.9", [])) == 1 and "192.168.4.122" not in fails
 
 
@@ -50,8 +50,8 @@ def test_lan_peer_rotating_fake_headers_is_still_locked_out_by_its_address(app):
         for i in range(MAX_FAILURES):
             assert _wrong(c, "192.168.4.20", f"203.0.113.{i + 1}").status_code == 401
         assert _wrong(c, "192.168.4.20", "203.0.113.200").status_code == 429
-        fails = _failures()
-        assert len(fails["192.168.4.20"]) == MAX_FAILURES and not fails.get("203.0.113.1")
+        fails = lockout()._failed
+        assert "192.168.4.20" in lockout()._until and not fails.get("203.0.113.1")
         # a real tunnel visitor isn't caught by the LAN client's lock
         assert _wrong(app.test_client(), "192.168.4.122", "203.0.113.1").status_code == 401
 
@@ -66,6 +66,6 @@ def test_tunnel_peer_env_override(config, tmp_path):
     with app.app_context():
         _wrong(c, "192.168.4.200", "203.0.113.9")
         _wrong(c, "192.168.4.122", "203.0.113.9")     # the default address is an ordinary LAN peer now
-        fails = _failures()
+        fails = lockout()._failed
         assert len(fails["203.0.113.9"]) == 1 and len(fails["192.168.4.122"]) == 1
         assert "192.168.4.200" not in fails

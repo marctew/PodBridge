@@ -2,18 +2,21 @@
 
 from __future__ import annotations
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from flask import Flask, request
 from werkzeug.middleware.proxy_fix import ProxyFix
 
-from . import auth, db, scheduler, views
+from . import auth, db, du_web, scheduler, views
 from .config import Config
 from .crypto import SecretBox
+from .library import left_minutes
+from .matching import strip_channel_suffix
 from .redact import configure_logging
+from .resume import parse_time
 
 
 def create_app(config: Config | None = None) -> Flask:
@@ -24,10 +27,11 @@ def create_app(config: Config | None = None) -> Flask:
     app.config.update(
         PODBRIDGE=config,
         SECRET_KEY=config.secret_key,
+        SESSION_COOKIE_NAME="podbridge",       # its own: cookies on one host are shared by every port
         SESSION_COOKIE_HTTPONLY=True,
         SESSION_COOKIE_SAMESITE="Lax",
         SESSION_COOKIE_SECURE=config.session_cookie_secure,
-        PERMANENT_SESSION_LIFETIME=timedelta(days=30),
+        PERMANENT_SESSION_LIFETIME=timedelta(days=90),
         MAX_CONTENT_LENGTH=200 * 1024 * 1024,  # backup restores
     )
     # Behind a single reverse proxy.
@@ -56,6 +60,8 @@ def create_app(config: Config | None = None) -> Flask:
         resp.headers["Cache-Control"] = ", ".join(words)
         return resp
 
+    du_web.security_headers(app, "PODBRIDGE")     # every script is a file: static/podbridge.js and theme-head.js
+
     zone = ZoneInfo(config.tz)
 
     @app.template_filter("localtime")
@@ -67,6 +73,29 @@ def create_app(config: Config | None = None) -> Flask:
         except ValueError:
             return value
         return moment.astimezone(zone).strftime("%d %b %Y" if date_only else "%d %b %Y %H:%M")
+
+    @app.template_filter("ago")
+    def ago(value: str | None) -> str:
+        """'just now', '4 minutes ago', '3 days ago'."""
+        moment = parse_time(value)
+        if moment is None:
+            return "never"
+        minutes = max(0, int((datetime.now(timezone.utc) - moment).total_seconds() // 60))
+        if minutes < 1:
+            return "just now"
+        for size, name in ((1440, "day"), (60, "hour"), (1, "minute")):
+            if minutes >= size:
+                n = minutes // size
+                return f"{n} {name}{'' if n == 1 else 's'} ago"
+        return "just now"
+
+    @app.template_filter("mins")
+    def mins(secs: float) -> str:
+        """Time left, rounded up: '25 min', '1 h 1 min'."""
+        hours, minutes = divmod(left_minutes(secs), 60)
+        return " ".join(x for x in (f"{hours} h" if hours else "", f"{minutes} min" if minutes or not hours else "") if x)
+
+    app.jinja_env.filters["short_title"] = strip_channel_suffix
 
     @app.template_filter("hm")
     def hm(secs: float | None) -> str:
