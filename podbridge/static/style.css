@@ -6,7 +6,6 @@
 /* ------------------------------------------------------------- small things */
 .stack-lg > * + * { margin-top: 24px; }
 .section-title { margin: 24px 0 12px; }
-.mono { font-family: var(--mono); font-size: 12px; }
 .right, .table th.right { text-align: right; }
 .nowrap { white-space: nowrap; }
 .setup-command { overflow-wrap: anywhere; }
@@ -149,8 +148,6 @@ a.next-title:hover { text-decoration: underline; }
 .ep-row-title a:hover { text-decoration: underline; }
 .ep-row p { margin: 4px 0 0; }
 .ep-tools { margin-top: 8px; }
-.ep-tools summary { list-style: none; }
-.ep-tools summary::-webkit-details-marker { display: none; }
 .ep-tools .menu { min-width: 232px; }
 @media (max-width: 639px) {   /* the buttons get a line of their own, under the picture however short the title is */
   .ep-row-body { display: flex; flex-direction: column; min-height: calc(120px * 9 / 16 + 56px); }

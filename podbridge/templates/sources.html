@@ -24,9 +24,9 @@
             </details>
             <div class="small muted">
               {% if s.kind == 'youtube' %}YouTube {{ 'channel' if s.campaign_id.startswith('UC') else 'playlist' }}
-              {% elif s.collection_id %}Collection <span class="mono">{{ s.collection_id }}</span>
+              {% elif s.collection_id %}Collection <span class="du-mono">{{ s.collection_id }}</span>
               {% else %}All posts{% endif %}
-              <span class="mono faint source-id">{{ s.campaign_id }}</span>
+              <span class="du-mono faint source-id">{{ s.campaign_id }}</span>
             </div>
             {% if s.kind != 'youtube' and s.collection_id %}
               <form method="post" action="{{ url_for('main.widen_source_route', source_id=s.id) }}">

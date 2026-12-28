@@ -43,7 +43,7 @@
     <div class="row-between"><h2 class="h2">YouTube</h2><span>{{ status_badge(youtube) }}</span></div>
     <div class="field">
       <label class="label" for="youtube_cookies">cookies.txt</label>
-      <textarea class="input mono" id="youtube_cookies" name="youtube_cookies" rows="4" autocomplete="off" spellcheck="false"
+      <textarea class="input du-mono" id="youtube_cookies" name="youtube_cookies" rows="4" autocomplete="off" spellcheck="false"
                 placeholder="{{ 'Set: leave blank to keep' if secrets_state['youtube_cookies'] else 'Paste the contents of a cookies.txt export for youtube.com' }}"></textarea>
       <div class="field-meta small muted">
         {% if secrets_state['youtube_cookies'] %}

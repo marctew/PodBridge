@@ -31,14 +31,6 @@ function directLinks(root) {
 if (ios) document.documentElement.classList.add("ios");
 directLinks(document);
 
-// ---- menus: the phone's More (DESIGN-SPEC 6.2) and an episode's ⋯ close on a tap outside, or Escape ---------
-const openMenus = () => $$("details.nav-more[open], details[data-menu][open]");
-document.addEventListener("click", (e) => { for (const m of openMenus()) if (!m.contains(e.target)) m.open = false; });
-document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape" || $(".confirm")) return;          // Escape answers an open question first
-  for (const m of openMenus()) { m.open = false; $("summary", m).focus(); }
-});
-
 // ---- toasts, with Undo where the server can put it back ------------------------------------------------
 function said(message, undo, after) {
   if (!undo) return toast(message);

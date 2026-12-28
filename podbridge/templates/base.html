@@ -83,7 +83,7 @@
     <a href="{{ url_for(endpoint) }}" class="{{ active(endpoint, also) }}"{{ here(endpoint) }}>{{ icon(glyph, 'icon h-5 w-5') }}{{ label }}</a>
     {% endfor %}
     {% set rest = nav[4:] %}
-    <details class="menu-wrap nav-more">
+    <details class="menu-wrap nav-more" data-du-menu>
       <summary class="{% for endpoint, label, glyph, also in rest %}{{ active(endpoint, also) }}{% endfor %}">{{ icon('more', 'icon h-5 w-5') }}More</summary>
       <div class="menu">
         {% for endpoint, label, glyph, also in rest %}

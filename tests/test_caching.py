@@ -40,12 +40,10 @@ def test_static_files_are_no_cache(client):
 
 def test_bottom_nav_more_is_the_shared_markup(authed):
     html = authed.get("/settings").get_data(as_text=True)
-    assert '<details class="menu-wrap nav-more">' in html
+    assert '<details class="menu-wrap nav-more" data-du-menu>' in html
     assert "more-menu" not in html
     more = html[html.index('class="menu-wrap nav-more"'):]
     assert '<summary class="active">' in more                     # Settings is inside More
-    script = (Path(__file__).parent.parent / "podbridge" / "static" / "podbridge.js").read_text(encoding="utf-8")
-    assert "details.nav-more[open]" in script                     # closes on a tap outside, or Escape
 
 
 def _every_plain_get(app):
