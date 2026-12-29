@@ -1,7 +1,9 @@
 {#- Sets data-theme (and a collapsed sidebar, spec 6.1) before first paint, so there's no flash. Pref is "light", "dark" or "system" (server-side setting,
-    or localStorage "theme" for apps without logins). "system" follows the OS and reloads when it flips, so charts redraw (not for the flip a print preview makes). -#}
+    or localStorage "theme" for apps without logins). "system" follows the OS and reloads when it flips, so charts redraw (not for the flip a print preview makes).
+    theme_js (optional, set it for every template): the address of js/theme.js, loaded in place of the script here, for pages with no inline scripts. -#}
 <meta name="theme-color" content="#090b11">
-<script>
+{% if theme_js is defined and theme_js %}<script src="{{ theme_js }}" data-theme-pref="{{ theme_pref | default('system') }}"></script>
+{%- else %}<script>
 (function () {
   var pref = {{ (theme_pref | default('system')) | tojson }}, root = document.documentElement;
   try { pref = localStorage.getItem("theme") || pref; } catch (e) {}
@@ -18,3 +20,4 @@
   document.querySelector('meta[name="theme-color"]').content = root.dataset.theme === "light" ? "#f5f6fa" : "#090b11";
 })();
 </script>
+{%- endif %}
